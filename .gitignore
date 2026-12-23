@@ -7,3 +7,5 @@ android/app/build/
 android/local.properties
 *.bak
 *.backup*
+scripts/publish_to_portal.mjs
+
