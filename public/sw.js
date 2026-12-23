@@ -1,4 +1,4 @@
-const CACHE = 'stv-v3';
+const CACHE = 'stv-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const ASSETS = [
   './js/app.js',
   './js/data.js',
   './js/world.js',
+  './js/sprites.js',
   './js/audio.js',
   './js/icons.js',
   './js/api.js',

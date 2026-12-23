@@ -424,11 +424,15 @@ function checkAch() {
 }
 
 // ---------- 메인 게임 루프 ----------
-let lastT = performance.now(), saveAcc = 0, hudAcc = 0, autoAcc = 0;
+let lastT = performance.now(), saveAcc = 0, hudAcc = 0, autoAcc = 0, loopStarted = false;
 function loop(now) {
-  const dt = Math.min(0.1, (now - lastT) / 1000);
+  const dt = Math.min(0.05, (now - lastT) / 1000);
   lastT = now;
   const tnow = Date.now();
+  if (world && !S) {
+    world.update(dt, tnow, rt);
+    world.draw(now / 1000, dt, rt);
+  }
   if (S && world) {
     // 온도 & 자동 시설 생산
     const baseTemp = -18 + S.tree * 3 + (S.fac.furnace || 0) * 4 + (rt.boostUntil > tnow ? 8 : 0) - (rt.blizzard ? 18 : 0);
@@ -590,7 +594,7 @@ function showOnboard() {
   o.innerHTML = `<div class="onboard-card">
     <div style="text-align:center">${icon('tree', 58)}</div>
     <h1>설원의 세계수</h1>
-    <p class="muted">직접 나무를 베고, 사냥·농사·낚시·해루질로 자원을 모아<br/>돈을 벌고 거대한 세계수 마을을 키워 보세요!</p>
+    <p class="muted">직접 나무를 베고, 사냥·농사·낚시·해루질로 자원을 모아 돈을<br/>벌고 거대한 세계수 마을을 키워 보세요!</p>
     <label>닉네임 (2~12자)<input id="ob-nick" maxlength="12" placeholder="예: 설원촌장" autocomplete="off" /></label>
     <label>마을 이름 (2~12자)<input id="ob-vname" maxlength="12" placeholder="예: 별빛 마을" autocomplete="off" /></label>
     <button class="btn primary wide" id="ob-start" style="padding:13px;font-size:15px">모험 시작하기</button>
@@ -608,9 +612,22 @@ function showOnboard() {
   $('#ob-restore').onclick = () => restoreFromCode($('#ob-code').value);
 }
 
+function ensureWorld() {
+  if (!world) {
+    world = new SnowWorld($('#game'), {
+      getState: () => S,
+      getVisit: () => visitData,
+      onSyncDirty: markDirty,
+      onAch: checkAch,
+      onHUD: renderHUD,
+      onToast: toast,
+    });
+  }
+  if (!loopStarted) { loopStarted = true; requestAnimationFrame(loop); }
+}
+
 function start() {
   setMuted(S.muted);
-  // 오프라인 보상 (최대 8시간)
   const offSec = Math.min(OFFLINE_CAP_SEC, Math.max(0, (Date.now() - (S.lastTick || Date.now())) / 1000));
   if (offSec > 180) {
     const w = Math.round((S.fac.lumber || 0) * 0.25 * offSec);
@@ -618,20 +635,13 @@ function start() {
     if (w > 0 || g > 0) { S.res.wood += w; S.res.gold += g; toast(`오프라인 보상! 통나무 +${w}, 골드 +${g}G`, 'good'); }
   }
   S.lastTick = Date.now();
-  world = new SnowWorld($('#game'), {
-    getState: () => S,
-    getVisit: () => visitData,
-    onSyncDirty: markDirty,
-    onAch: checkAch,
-    onHUD: renderHUD,
-    onToast: toast,
-  });
+  ensureWorld();
   renderHUD();
-  requestAnimationFrame(loop);
   if (S.registered && Date.now() - S.lastSyncAt > 5 * 60000) doSync(false);
 }
 
 bind();
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('.local')) navigator.serviceWorker.register('./sw.js').catch(() => {});
+ensureWorld();
 S = loadState();
 if (S) start(); else showOnboard();
