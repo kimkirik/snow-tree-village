@@ -1,7 +1,7 @@
 // 설원의 세계수 v2.0 — 풀스크린 2.5D 액션 생존·농사·바닷일·무역·소셜 메인 컨트롤러
 import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, ZONES, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, upgCost, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
 import { SnowWorld } from './world.js';
-import { sfx, setMuted, unlock, startWind, stopWind } from './audio.js';
+import { sfx, setMuted, unlock, startWind, stopWind, startBgm, pauseBgm } from './audio.js';
 import { icon } from './icons.js';
 import { api } from './api.js';
 
@@ -426,7 +426,12 @@ function checkAch() {
 // ---------- 메인 게임 루프 ----------
 let lastT = performance.now(), saveAcc = 0, hudAcc = 0, autoAcc = 0, loopStarted = false;
 function loop(now) {
-  const dt = Math.min(0.05, (now - lastT) / 1000);
+  if (!loopStarted) return;
+  if (document.hidden || !lastT) {
+    requestAnimationFrame(loop);
+    return;
+  }
+  const dt = Math.min(0.05, Math.max(0, (now - lastT) / 1000));
   lastT = now;
   const tnow = Date.now();
   if (world && !S) {
@@ -502,6 +507,23 @@ function bind() {
   $('#visit-trade').onclick = () => { sfx.click(); openSheet('trade'); };
   $('#visit-gb').onclick = () => { sfx.click(); openSheet('visitgb'); };
   document.addEventListener('pointerdown', unlock, { passive: true });
+
+  const resumeCanvas = () => {
+    if (document.hidden) { lastT = 0; pauseBgm(); return; }
+    lastT = performance.now();
+    startBgm();
+    if (world) {
+      world.resize();
+      world.draw(lastT / 1000, 0.016, rt);
+    }
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { lastT = 0; pauseBgm(); if (S) saveState(); }
+    else resumeCanvas();
+  });
+  window.addEventListener('pageshow', resumeCanvas);
+  window.addEventListener('focus', resumeCanvas);
+  document.addEventListener('resume', resumeCanvas);
 
   $('#sheet-body').onclick = async (e) => {
     const b = e.target.closest('button');
@@ -594,7 +616,7 @@ function showOnboard() {
   o.innerHTML = `<div class="onboard-card">
     <div style="text-align:center">${icon('tree', 58)}</div>
     <h1>설원의 세계수</h1>
-    <p class="muted">직접 나무를 베고, 사냥·농사·낚시·해루질로 자원을 모아 돈을<br/>벌고 거대한 세계수 마을을 키워 보세요!</p>
+    <p class="muted">직접 나무를 베고, 사냥·농사·낚시·해루질로 자원을 모아 돈을 벌고 거대한 세계수 마을을 키워 보세요!</p>
     <label>닉네임 (2~12자)<input id="ob-nick" maxlength="12" placeholder="예: 설원촌장" autocomplete="off" /></label>
     <label>마을 이름 (2~12자)<input id="ob-vname" maxlength="12" placeholder="예: 별빛 마을" autocomplete="off" /></label>
     <button class="btn primary wide" id="ob-start" style="padding:13px;font-size:15px">모험 시작하기</button>

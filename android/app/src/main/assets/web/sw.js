@@ -1,4 +1,4 @@
-const CACHE = 'stv-v4';
+const CACHE = 'stv-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -14,28 +14,56 @@ const ASSETS = [
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './sprites/hero_idle.png',
+  './sprites/hero_walk.png',
+  './sprites/hero_attack.png',
+  './sprites/pine.png',
+  './sprites/worldtree.png',
+  './sprites/bld_furnace.png',
+  './sprites/bld_market.png',
+  './sprites/bld_lumber.png',
+  './sprites/bld_kitchen.png',
+  './sprites/bld_housing.png',
+  './sprites/bld_mine.png',
+  './sprites/animal_deer.png',
+  './audio/bgm.mp3',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS).catch(() => {})).then(() => self.skipWaiting()));
 });
+
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.pathname.startsWith('/api/')) return;
   if (url.origin !== location.origin) return;
-  e.respondWith(
-    caches.match(e.request).then((cached) => {
-      const net = fetch(e.request).then((res) => {
+
+  const isAsset = /\.(png|jpg|jpeg|svg|webp|webmanifest)$/i.test(url.pathname) || url.pathname.includes('/sprites/') || url.pathname.includes('/icons/');
+  if (isAsset) {
+    // 이미지·아이콘: cache-first
+    e.respondWith(
+      caches.match(e.request).then((cached) => cached || fetch(e.request).then((res) => {
+        if (res && res.ok) {
+          const clone = res.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, clone));
+        }
+        return res;
+      }))
+    );
+  } else {
+    // HTML·JS·CSS: network-first (실패 시 캐시)
+    e.respondWith(
+      fetch(e.request).then((res) => {
         if (res && res.ok && res.type === 'basic') {
           const clone = res.clone();
           caches.open(CACHE).then((c) => c.put(e.request, clone));
         }
         return res;
-      }).catch(() => cached);
-      return cached || net;
-    })
-  );
+      }).catch(() => caches.match(e.request))
+    );
+  }
 });

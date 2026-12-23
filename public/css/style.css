@@ -236,7 +236,7 @@ input, textarea, select {
 }
 .sheet-card, .modal-card { animation: popIn 0.22s ease; }
 .onboard-card h1 { margin: 0; text-align: center; font-size: 22px; color: #fff4d6; }
-.onboard-card > p { margin: 0; text-align: center; font-size: 13px; }
+.onboard-card > p { margin: 0; text-align: center; font-size: 13px; line-height: 1.6; word-break: keep-all; text-wrap: balance; }
 .onboard-card label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .onboard-card details { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .onboard-card summary { cursor: pointer; font-size: 12px; color: #8cd0ff; }

@@ -2,6 +2,16 @@
 let ctx = null;
 let muted = false;
 let windNode = null;
+let bgmEl = null;
+
+function ensureBgm() {
+  if (!bgmEl) {
+    bgmEl = new Audio('./audio/bgm.mp3');
+    bgmEl.loop = true;
+    bgmEl.volume = 0.36;
+  }
+  return bgmEl;
+}
 
 function ac() {
   if (!ctx) {
@@ -12,8 +22,27 @@ function ac() {
   if (ctx.state === 'suspended') ctx.resume();
   return ctx;
 }
-export function setMuted(m) { muted = m; if (m) stopWind(); }
-export function unlock() { ac(); }
+export function setMuted(m) {
+  muted = m;
+  if (m) {
+    stopWind();
+    if (bgmEl) bgmEl.pause();
+  } else {
+    startBgm();
+  }
+}
+export function startBgm() {
+  if (muted || document.hidden) return;
+  const b = ensureBgm();
+  if (b.paused) b.play().catch(() => {});
+}
+export function pauseBgm() {
+  if (bgmEl && !bgmEl.paused) bgmEl.pause();
+}
+export function unlock() {
+  ac();
+  startBgm();
+}
 
 function tone(freq, dur, { type = 'sine', vol = 0.14, delay = 0, slide = 0 } = {}) {
   if (muted) return;

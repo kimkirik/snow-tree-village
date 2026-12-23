@@ -1,4 +1,4 @@
-// 설원의 세계수 v2.1 — 모바일 대작급 2.5D 그래픽 · 물리 모션 · 타격감 엔진
+// 설원의 세계수 v2.2 — 반실사 3D 카툰 스프라이트 + 2.5D 물리 모션 + 라벨 충돌 회피 엔진
 import { ZONES, TREE_NAMES, treeCost, zoneCost } from './data.js';
 import { sfx } from './audio.js';
 import { bakeSnowTile, bakePineSprites, bakeOreSprite, bakeGlowSprite } from './sprites.js';
@@ -7,6 +7,13 @@ const MAP_W = 660;
 const MAP_H = 540;
 const SEA_Y = 390;
 
+const SPRITE_NAMES = [
+  'hero_idle', 'hero_walk', 'hero_attack',
+  'pine', 'worldtree',
+  'bld_furnace', 'bld_market', 'bld_lumber', 'bld_kitchen', 'bld_housing', 'bld_mine',
+  'animal_deer', 'animal_boar', 'pet_fox', 'pet_bear',
+];
+
 const LIGHT_PAL = {
   gold: { glow: '255,190,85', glow2: '255,130,45', leaf1: '#ffbe4d', leaf2: '#e67e28', leaf3: '#fff1ad', flower: '#ffe4ef' },
   emerald: { glow: '90,240,175', glow2: '45,185,135', leaf1: '#68e8a8', leaf2: '#2eb079', leaf3: '#d4ffea', flower: '#fff4b8' },
@@ -14,12 +21,11 @@ const LIGHT_PAL = {
   sakura: { glow: '255,150,200', glow2: '235,95,160', leaf1: '#ff9ec8', leaf2: '#e05b98', leaf3: '#ffe6f2', flower: '#fff9cc' },
 };
 
-// 낮 → 황혼 → 밤 → 새벽 시간대별 대기 색감(안개 그라데이션)
 const TIME_STATES = [
-  { top: [195, 224, 255, 0.06], bot: [255, 244, 225, 0.04], night: 0.15, sunDx: 10 }, // 낮
-  { top: [145, 76, 130, 0.18], bot: [255, 138, 86, 0.16], night: 0.55, sunDx: 18 },   // 황혼
-  { top: [12, 24, 68, 0.36], bot: [28, 46, 108, 0.22], night: 0.95, sunDx: -8 },      // 밤
-  { top: [56, 72, 136, 0.22], bot: [245, 178, 152, 0.14], night: 0.45, sunDx: -14 },  // 새벽
+  { top: [195, 224, 255, 0.06], bot: [255, 244, 225, 0.04], night: 0.15, sunDx: 10 },
+  { top: [145, 76, 130, 0.18], bot: [255, 138, 86, 0.16], night: 0.55, sunDx: 18 },
+  { top: [12, 24, 68, 0.34], bot: [28, 46, 108, 0.2], night: 0.92, sunDx: -8 },
+  { top: [56, 72, 136, 0.2], bot: [245, 178, 152, 0.14], night: 0.42, sunDx: -14 },
 ];
 
 function lerp(a, b, k) { return a + (b - a) * k; }
@@ -35,25 +41,15 @@ export class SnowWorld {
     this.hooks = hooks;
     this.w = 0; this.h = 0; this.dpr = 1;
 
-    // 오프스크린 베이크 에셋 캐시
-    this.snowPatterns = {};
-    this.pineSprites = bakePineSprites();
-    this.oreSprite = bakeOreSprite();
-    this.glowSprites = {
-      gold: bakeGlowSprite('255,185,80'),
-      emerald: bakeGlowSprite('90,240,175'),
-      glacier: bakeGlowSprite('110,210,255'),
-      sakura: bakeGlowSprite('255,150,200'),
-      fire: bakeGlowSprite('255,135,55'),
-    };
+    this.sprites = {};
+    this.preloadSprites();
+    this.rebuildCaches();
 
-    // 카메라 & 타격감(히트스톱 + 쉐이크)
     this.cam = { x: 0, y: 40, shake: 0 };
     this.hitstop = 0;
 
-    // 2.5D 다파츠 플레이어 (관성·목도리 2차 물리·깜빡임·4단계 액션)
     this.player = {
-      x: 0, y: 205, vx: 0, vy: 0, dir: 1, walk: 0, speedRatio: 0, tilt: 0,
+      x: 0, y: 275, vx: 0, vy: 0, dir: 1, walk: 0, speedRatio: 0, tilt: 0,
       actionT: 0, actionKind: 'axe', actionHitDone: false, actionTarget: null, swingCd: 0,
       squash: 0, blinkT: 2.5, blinking: 0, breath: 0, breathPuff: 0, dustAcc: 0,
       scarf: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }],
@@ -81,14 +77,44 @@ export class SnowWorld {
     this.footprints = [];
     this.workers = [];
     this.pets = [];
-    this.snowLayers = [[], [], []]; // 3겹 원근 눈 내림
+    this.labels = [];
+    this.snowLayers = [[], [], []];
     this.zoneDepositAcc = 0;
     this.sellAcc = 0;
     this.blizzardAlpha = 0;
-    this.timePhase = 0.45; // 황혼~밤의 포근한 시작 분위기
+    this.timePhase = 0.45;
+    this.isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
 
     this.initField();
     this.bindInput();
+  }
+
+  preloadSprites() {
+    for (const name of SPRITE_NAMES) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => { this.sprites[name] = img; };
+      img.onerror = () => { this.sprites[name] = null; };
+      img.src = `./sprites/${name}.png`;
+    }
+  }
+
+  rebuildCaches() {
+    this.snowPatterns = {};
+    this.pineSprites = bakePineSprites();
+    this.oreSprite = bakeOreSprite();
+    this.glowSprites = {
+      gold: bakeGlowSprite('255,185,80'),
+      emerald: bakeGlowSprite('90,240,175'),
+      glacier: bakeGlowSprite('110,210,255'),
+      sakura: bakeGlowSprite('255,150,200'),
+      fire: bakeGlowSprite('255,135,55'),
+    };
+  }
+
+  getSprite(name) {
+    const img = this.sprites[name];
+    return img && img.complete && img.naturalWidth > 0 ? img : null;
   }
 
   getSnowPattern(theme) {
@@ -116,13 +142,13 @@ export class SnowWorld {
       if (x < -190 && x > -410 && y > 160 && y < 330) continue;
       if (this.trees.some((t) => Math.hypot(t.x - x, t.y - y) < 48)) continue;
       this.trees.push({
-        x, y, hp: 3, maxHp: 3, scale: 0.84 + r() * 0.34,
+        x, y, hp: 3, maxHp: 3, scale: 0.88 + r() * 0.27,
+        flip: r() < 0.5 ? -1 : 1,
         wobble: 0, dead: false, respawn: 0,
         variant: Math.floor(r() * 3), windPh: r() * 6.28,
       });
     }
 
-    // 장식 바위 & 빙하 얼음 조각
     this.rocks = [];
     for (let i = 0; i < 16; i++) {
       const a = r() * 6.28, d = 240 + r() * 320;
@@ -184,6 +210,17 @@ export class SnowWorld {
     };
     this.c.addEventListener('pointerup', endJoy);
     this.c.addEventListener('pointercancel', endJoy);
+
+    // 캔버스 컨텍스트 손실·복구 핸들러
+    this.c.addEventListener('contextlost', (e) => { e.preventDefault(); });
+    this.c.addEventListener('webglcontextlost', (e) => { e.preventDefault(); });
+    const onRestore = () => {
+      this.rebuildCaches();
+      this.resize();
+      this.draw(performance.now() / 1000, 0.016, {});
+    };
+    this.c.addEventListener('contextrestored', onRestore);
+    this.c.addEventListener('webglcontextrestored', onRestore);
   }
 
   resize() {
@@ -193,7 +230,6 @@ export class SnowWorld {
     if (w !== this.w || h !== this.h || dpr !== this.dpr) {
       this.w = w; this.h = h; this.dpr = dpr;
       this.c.width = w * dpr; this.c.height = h * dpr;
-      // 3겹 원근 눈 내림 (원경 / 중경 / 근경)
       const cfg = [
         { count: 42, rMin: 0.9, rMax: 1.5, vy: 20, alpha: 0.42 },
         { count: 36, rMin: 1.6, rMax: 2.5, vy: 40, alpha: 0.72 },
@@ -241,7 +277,6 @@ export class SnowWorld {
     this.flying.push({ sx: x, sy: y, tx, ty, t: 0, dur: 0.34, type, onArrive });
   }
 
-  // 시간대 대기 색감 보간
   getTimeAtmosphere() {
     const f = (this.timePhase % 1) * TIME_STATES.length;
     const i0 = Math.floor(f) % TIME_STATES.length;
@@ -258,20 +293,16 @@ export class SnowWorld {
 
   // ---------- 업데이트 루프 ----------
   update(dt, now, rt) {
-    // 0.04~0.06초 미세 히트스톱!
     if (this.hitstop > 0) {
       this.hitstop = Math.max(0, this.hitstop - dt);
       if (this.cam.shake > 0) this.cam.shake = Math.max(0, this.cam.shake - dt * 16);
       return;
     }
 
-    // 낮/황혼/밤/새벽 순환 (약 3분 1사이클)
     this.timePhase = (this.timePhase + dt / 180) % 1;
-
     const visit = this.hooks.getVisit();
     const S = this.hooks.getState();
 
-    // 시작 화면 라이브 배경 모드 (S가 아직 없을 때 카메라가 마을을 부드럽게 천천히 조망)
     if (!S) {
       this.cam.x = Math.sin(now / 6500) * 65;
       this.cam.y = 20 + Math.cos(now / 5200) * 35;
@@ -285,7 +316,6 @@ export class SnowWorld {
     const isVisit = !!visit;
     const p = this.player;
 
-    // 1. 이동 입력 + 부드러운 가속/감속 관성
     let ix = this.joy.dx, iy = this.joy.dy;
     if (this.keys.KeyW || this.keys.ArrowUp) iy -= 1;
     if (this.keys.KeyS || this.keys.ArrowDown) iy += 1;
@@ -320,7 +350,6 @@ export class SnowWorld {
         p.stepAcc = 0;
         this.footprints.push({ x: p.x + (Math.random() - 0.5) * 6, y: p.y + 2, life: 4.5, r: 4.2 });
       }
-      // 달릴 때 발밑 눈보라 먼지 파티클!
       p.dustAcc += dt;
       if (p.dustAcc > 0.11 && p.speedRatio > 0.45) {
         p.dustAcc = 0;
@@ -335,7 +364,6 @@ export class SnowWorld {
       p.tilt *= Math.max(0, 1 - dt * 10);
     }
 
-    // 대기 숨쉬기 · 눈 깜빡임 · 추운 날 입김 파티클
     p.breath += dt * 2.6;
     p.blinkT -= dt;
     if (p.blinkT <= 0) { p.blinking = 0.14; p.blinkT = 2.8 + Math.random() * 3.2; }
@@ -352,7 +380,6 @@ export class SnowWorld {
       });
     }
 
-    // 목도리 2차 물리 모션 (3마디 스프링 추종)
     let anchorX = p.x - p.dir * 6, anchorY = p.y - 21;
     const windX = this.blizzardAlpha * 18 + Math.sin(now / 380) * 3;
     for (let i = 0; i < p.scarf.length; i++) {
@@ -364,12 +391,10 @@ export class SnowWorld {
       anchorX = nd.x; anchorY = nd.y;
     }
 
-    // 카메라 부드러운 추적
     this.cam.x += (p.x - this.cam.x) * Math.min(1, dt * 7);
     this.cam.y += (p.y - this.cam.y) * Math.min(1, dt * 7);
     if (this.cam.shake > 0) this.cam.shake = Math.max(0, this.cam.shake - dt * 24);
 
-    // 2. 4단계 액션 모션(예비→스윙→타격→복귀)
     if (p.swingCd > 0) p.swingCd = Math.max(0, p.swingCd - dt);
     if (p.actionT > 0) {
       p.actionT += dt * 3.1;
@@ -388,7 +413,6 @@ export class SnowWorld {
       this.updateWorkers(S, dt);
     }
 
-    // 3. 오브젝트 감쇠 진동 & 리스폰 & 동물 발자국
     for (const tr of this.trees) {
       if (tr.wobble > 0) tr.wobble = Math.max(0, tr.wobble - dt * 3.6);
       if (tr.dead) {
@@ -430,7 +454,6 @@ export class SnowWorld {
     this.updatePets(dt);
     this.updateSmoke(dt, view);
 
-    // 4. 비행 아이템 · 파티클 · 발자국 · 플로터
     for (let i = this.flying.length - 1; i >= 0; i--) {
       const f = this.flying[i];
       f.t += dt / f.dur;
@@ -481,7 +504,7 @@ export class SnowWorld {
   updateSmoke(dt, view) {
     if (Math.random() < dt * 4.5 && (view.fac?.furnace || 0) > 0) {
       const fz = ZONES[0];
-      this.smoke.push({ x: fz.x + (Math.random() - 0.5) * 10, y: fz.y - 26, r: 4 + Math.random() * 3, life: 1.4 });
+      this.smoke.push({ x: fz.x + (Math.random() - 0.5) * 10, y: fz.y - 95, r: 5 + Math.random() * 3, life: 1.4 });
     }
     for (let i = this.smoke.length - 1; i >= 0; i--) {
       const s = this.smoke[i];
@@ -508,42 +531,35 @@ export class SnowWorld {
   }
 
   applyHarvestImpact(S) {
-    const p = this.player;
-    const tgt = p.actionTarget;
+    const p = this.player, tgt = p.actionTarget;
     if (!tgt || !tgt.obj || tgt.obj.dead) return;
     const { obj: best, kind } = tgt;
     const dmg = this.axePower(S);
-    best.hp -= dmg;
-    best.wobble = 1;
-    p.squash = 1;
-    // 0.048초 미세 히트스톱 + 3px 카메라 흔들림!
+    best.hp -= dmg; best.wobble = 1; p.squash = 1;
     this.hitstop = 0.048;
     this.cam.shake = Math.max(this.cam.shake, 3.2);
 
     if (kind === 'tree') {
       sfx.chop();
-      this.spawnParticles(best.x, best.y - 18, '#d99a5b', 7, 92, 'chip');
-      this.spawnParticles(best.x, best.y - 28, '#f4f9ff', 6, 75, 'dot');
+      this.spawnParticles(best.x, best.y - 24, '#d99a5b', 7, 92, 'chip');
+      this.spawnParticles(best.x, best.y - 36, '#f4f9ff', 6, 75, 'dot');
       if (best.hp <= 0) {
-        best.dead = true; best.respawn = 12;
-        sfx.timber();
-        this.cam.shake = 4.5;
-        this.spawnParticles(best.x, best.y - 20, '#3d8267', 14, 115, 'chip');
+        best.dead = true; best.respawn = 12; sfx.timber(); this.cam.shake = 4.5;
+        this.spawnParticles(best.x, best.y - 28, '#3d8267', 14, 115, 'chip');
         this.spawnDrop(best.x, best.y, 'wood', 3);
-        this.addFloater(best.x, best.y - 42, '+3 통나무', '#f2c480');
+        this.addFloater(best.x, best.y - 54, '+3 통나무', '#f2c480');
         S.stats.treesChopped = (S.stats.treesChopped || 0) + 1;
         this.hooks.onAch();
       }
     } else if (kind === 'animal') {
       sfx.hunt();
-      this.spawnParticles(best.x, best.y - 12, '#ff8a7a', 8, 85, 'dot');
-      this.spawnParticles(best.x, best.y - 12, '#ffe082', 5, 95, 'spark');
+      this.spawnParticles(best.x, best.y - 16, '#ff8a7a', 8, 85, 'dot');
+      this.spawnParticles(best.x, best.y - 16, '#ffe082', 5, 95, 'spark');
       if (best.hp <= 0) {
-        best.dead = true; best.respawn = 16;
-        this.cam.shake = 4.5;
+        best.dead = true; best.respawn = 16; this.cam.shake = 4.5;
         const cnt = best.kind === 'boar' ? 4 : 3;
         this.spawnDrop(best.x, best.y, 'meat', cnt);
-        this.addFloater(best.x, best.y - 34, `+${cnt} 고기`, '#ff9486');
+        this.addFloater(best.x, best.y - 42, `+${cnt} 고기`, '#ff9486');
         S.stats.hunted = (S.stats.hunted || 0) + 1;
         this.hooks.onAch();
       }
@@ -552,11 +568,10 @@ export class SnowWorld {
       this.spawnParticles(best.x, best.y - 14, '#a8ecff', 8, 95, 'spark');
       this.spawnParticles(best.x, best.y - 14, '#ffe478', 5, 105, 'spark');
       if (best.hp <= 0) {
-        best.dead = true; best.respawn = 20;
-        this.cam.shake = 4.5;
+        best.dead = true; best.respawn = 20; this.cam.shake = 4.5;
         this.spawnDrop(best.x, best.y, 'ore', 2);
         this.spawnDrop(best.x, best.y, 'essence', 1);
-        this.addFloater(best.x, best.y - 38, '+2 광석 · +1 정수', '#b8ecff');
+        this.addFloater(best.x, best.y - 42, '+2 광석 · +1 정수', '#b8ecff');
       }
     }
   }
@@ -567,8 +582,7 @@ export class SnowWorld {
       const d = this.drops[i];
       d.age += dt;
       if (d.z > 0 || d.vz > 0) {
-        d.x += (d.tx - d.x) * Math.min(1, dt * 8);
-        d.y += (d.ty - d.y) * Math.min(1, dt * 8);
+        d.x += (d.tx - d.x) * Math.min(1, dt * 8); d.y += (d.ty - d.y) * Math.min(1, dt * 8);
         d.z += d.vz * dt; d.vz -= 420 * dt;
         if (d.z <= 0) { d.z = 0; d.vz = 0; }
       }
@@ -579,15 +593,9 @@ export class SnowWorld {
         d.x += (dx / len) * 400 * dt; d.y += (dy / len) * 400 * dt;
         if (len < 16) {
           sfx.pop();
-          if (d.type === 'essence') {
-            S.res.essence += 1;
-            this.addFloater(p.x, p.y - 38, '+1 태양 정수', '#ffe066');
-          } else {
-            p.bag.push(d.type);
-            S.res[d.type] = (S.res[d.type] || 0) + 1;
-          }
-          this.drops.splice(i, 1);
-          this.hooks.onHUD();
+          if (d.type === 'essence') { S.res.essence += 1; this.addFloater(p.x, p.y - 54, '+1 태양 정수', '#ffe066'); }
+          else { p.bag.push(d.type); S.res[d.type] = (S.res[d.type] || 0) + 1; }
+          this.drops.splice(i, 1); this.hooks.onHUD();
         }
       }
     }
@@ -608,20 +616,17 @@ export class SnowWorld {
         const lv = S.fac.market || 0;
         const baseP = { wood: 5, crop: 8, meat: 10, ore: 12, fish: 14, shell: 16 }[item] || 5;
         const price = baseP + lv * 2;
-        this.sellAcc = 0.085;
-        sfx.throwItem();
-        this.spawnFlying(p.x, p.y - 24, mkt.x, mkt.y - 10, item, () => {
-          S.res.gold += price;
-          S.stats.goldEarned = (S.stats.goldEarned || 0) + price;
-          sfx.coin();
-          this.spawnParticles(mkt.x, mkt.y - 18, '#ffd84d', 4, 60, 'spark');
-          this.addFloater(mkt.x, mkt.y - 26, `+${price}G`, '#ffd84d');
+        this.sellAcc = 0.085; sfx.throwItem();
+        this.spawnFlying(p.x, p.y - 36, mkt.x, mkt.y - 24, item, () => {
+          S.res.gold += price; S.stats.goldEarned = (S.stats.goldEarned || 0) + price;
+          sfx.coin(); this.spawnParticles(mkt.x, mkt.y - 24, '#ffd84d', 4, 60, 'spark');
+          this.addFloater(mkt.x, mkt.y - 44, `+${price}G`, '#ffd84d');
           this.hooks.onHUD(); this.hooks.onAch();
         });
       }
     }
 
-    if (S.tree < 10 && Math.hypot(p.x - 0, p.y - 58) < 44 && this.zoneDepositAcc <= 0) {
+    if (S.tree < 10 && Math.hypot(p.x - 0, p.y - 46) < 44 && this.zoneDepositAcc <= 0) {
       const cost = treeCost(S.tree);
       if (!S.treeProg) S.treeProg = {};
       const needKey = Object.keys(cost).find((k) => cost[k] > 0 && (S.treeProg[k] || 0) < cost[k] && (S.res[k] || 0) >= 1);
@@ -630,15 +635,13 @@ export class SnowWorld {
         S.res[needKey] -= step;
         for (let c = 0; c < step; c++) { const bi = p.bag.indexOf(needKey); if (bi >= 0) p.bag.splice(bi, 1); }
         S.treeProg[needKey] = (S.treeProg[needKey] || 0) + step;
-        this.zoneDepositAcc = 0.09;
-        sfx.throwItem();
-        this.spawnFlying(p.x, p.y - 22, 0, -24, needKey, () => {
+        this.zoneDepositAcc = 0.09; sfx.throwItem();
+        this.spawnFlying(p.x, p.y - 36, 0, -45, needKey, () => {
           const done = Object.entries(cost).every(([k, v]) => (S.treeProg[k] || 0) >= v);
           if (done) {
-            S.tree++; S.treeProg = {};
-            sfx.levelUp(); this.cam.shake = 5;
-            this.spawnParticles(0, -45, '#ffe066', 32, 170, 'spark');
-            this.addFloater(0, -90, `세계수 Lv.${S.tree} ${TREE_NAMES[S.tree]}!`, '#ffd84d');
+            S.tree++; S.treeProg = {}; sfx.levelUp(); this.cam.shake = 5;
+            this.spawnParticles(0, -65, '#ffe066', 32, 170, 'spark');
+            this.addFloater(0, -110, `세계수 Lv.${S.tree} ${TREE_NAMES[S.tree]}!`, '#ffd84d');
             this.hooks.onToast(`세계수가 Lv.${S.tree} (${TREE_NAMES[S.tree]})로 성장했어요!`, 'good');
             this.hooks.onAch(); this.hooks.onSyncDirty();
           }
@@ -649,7 +652,7 @@ export class SnowWorld {
 
     for (const z of ZONES) {
       if (this.zoneDepositAcc > 0) break;
-      const padX = z.x, padY = z.y + (z.id === 'market' ? -42 : 42);
+      const padX = z.x, padY = z.y + (z.id === 'market' ? -44 : 44);
       if (Math.hypot(p.x - padX, p.y - padY) < 40) {
         const lv = S.fac[z.id] || 0;
         const maxLv = Math.min(15, S.tree * 2 + 1);
@@ -664,15 +667,14 @@ export class SnowWorld {
           S.res[needKey] -= step;
           for (let c = 0; c < step; c++) { const bi = p.bag.indexOf(needKey); if (bi >= 0) p.bag.splice(bi, 1); }
           prog[needKey] = (prog[needKey] || 0) + step;
-          this.zoneDepositAcc = 0.09;
-          sfx.throwItem();
-          this.spawnFlying(p.x, p.y - 22, z.x, z.y - 12, needKey, () => {
+          this.zoneDepositAcc = 0.09; sfx.throwItem();
+          this.spawnFlying(p.x, p.y - 36, z.x, z.y - 26, needKey, () => {
             const done = Object.entries(cost).every(([k, v]) => (prog[k] || 0) >= v);
             if (done) {
               S.fac[z.id] = (S.fac[z.id] || 0) + 1; S.zoneProg[z.id] = {};
               sfx.upgrade(); this.cam.shake = 4.5;
-              this.spawnParticles(z.x, z.y - 18, z.color, 22, 130, 'spark');
-              this.addFloater(z.x, z.y - 44, `${z.name} Lv.${S.fac[z.id]}!`, '#9ef5c0');
+              this.spawnParticles(z.x, z.y - 30, z.color, 22, 130, 'spark');
+              this.addFloater(z.x, z.y - 64, `${z.name} Lv.${S.fac[z.id]}!`, '#9ef5c0');
               this.hooks.onToast(`${z.name} Lv.${S.fac[z.id]} 완성!`, 'good');
               this.hooks.onAch(); this.hooks.onSyncDirty();
             }
@@ -784,8 +786,8 @@ export class SnowWorld {
     const atm = this.getTimeAtmosphere();
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.labels = [];
 
-    // 1. 오프스크린 베이크 눈결 텍스처로 바닥 채우기
     const sx = (Math.random() - 0.5) * this.cam.shake;
     const sy = (Math.random() - 0.5) * this.cam.shake;
     const ox = Math.round(W / 2 - this.cam.x + sx);
@@ -797,22 +799,17 @@ export class SnowWorld {
     ctx.fillStyle = pat || '#dce8fa';
     ctx.fillRect(-ox - 20, -oy - 20, W + 40, H + 40);
 
-    // 2. 다져진 마을 길 · 언덕 명암 · 빙하 얼음 반사광 · 바다/농장
     this.drawGround(ctx, view, lp, t);
     this.drawFarmAndSea(ctx, t);
 
-    // 3. 서서히 사라지는 발자국
     for (const fp of this.footprints) {
       ctx.fillStyle = `rgba(98, 128, 178, ${Math.min(0.36, fp.life * 0.1)})`;
       ctx.beginPath(); ctx.ellipse(fp.x, fp.y, fp.r, fp.r * 0.6, 0, 0, 6.29); ctx.fill();
     }
 
     if (!visit && !demo) this.drawPads(ctx, S, t);
-
-    // 바닥 드롭 아이템
     for (const d of this.drops) this.drawItemIcon(ctx, d.x, d.y - d.z, d.type, 1.0);
 
-    // 4. Y축 깊이 정렬 (모든 2.5D 오브젝트 + 방향성 접지 그림자)
     const drawList = [];
     drawList.push({ y: 0, fn: () => this.drawWorldTree(ctx, view.tree || 1, lp, t, atm) });
     for (const z of ZONES) {
@@ -837,13 +834,11 @@ export class SnowWorld {
     drawList.sort((a, b) => a.y - b.y);
     for (const it of drawList) it.fn();
 
-    // 굴뚝/화로 연기
     for (const sm of this.smoke) {
       ctx.fillStyle = `rgba(232, 238, 252, ${Math.max(0, sm.life * 0.25)})`;
       ctx.beginPath(); ctx.arc(sm.x, sm.y, sm.r, 0, 6.29); ctx.fill();
     }
 
-    // 포물선 비행 아이템
     for (const f of this.flying) {
       const k = f.t;
       const x = f.sx + (f.tx - f.sx) * k;
@@ -851,24 +846,19 @@ export class SnowWorld {
       this.drawItemIcon(ctx, x, y, f.type, 0.96);
     }
 
-    // 파티클 (나뭇조각/스파크/눈먼지/입김)
     for (const pt of this.particles) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-      ctx.translate(pt.x, pt.y - pt.z);
-      ctx.rotate(pt.rot);
+      ctx.translate(pt.x, pt.y - pt.z); ctx.rotate(pt.rot);
       ctx.fillStyle = pt.color;
-      if (pt.shape === 'chip') {
-        ctx.fillRect(-pt.r, -pt.r * 0.55, pt.r * 2, pt.r * 1.1);
-      } else if (pt.shape === 'spark') {
+      if (pt.shape === 'chip') ctx.fillRect(-pt.r, -pt.r * 0.55, pt.r * 2, pt.r * 1.1);
+      else if (pt.shape === 'spark') {
         ctx.beginPath(); ctx.moveTo(0, -pt.r * 1.5); ctx.lineTo(pt.r * 0.6, 0); ctx.lineTo(0, pt.r * 1.5); ctx.lineTo(-pt.r * 0.6, 0); ctx.closePath(); ctx.fill();
-      } else {
-        ctx.beginPath(); ctx.arc(0, 0, pt.r, 0, 6.29); ctx.fill();
-      }
+      } else { ctx.beginPath(); ctx.arc(0, 0, pt.r, 0, 6.29); ctx.fill(); }
       ctx.restore();
     }
 
-    // 5. 가산 합성(lighter) 따뜻한 빛 번짐 패스 (세계수 · 화로 · 랜턴!)
+    // 가산 합성 빛 번짐
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const glowBoost = 0.55 + atm.night * 0.55;
@@ -881,7 +871,7 @@ export class SnowWorld {
       const fz = ZONES[0];
       const fR = (88 + (view.fac.furnace || 1) * 6) * (0.92 + 0.08 * Math.sin(t * 7));
       ctx.globalAlpha = 0.52 * glowBoost;
-      ctx.drawImage(this.glowSprites.fire, fz.x - fR, fz.y - 16 - fR, fR * 2, fR * 2);
+      ctx.drawImage(this.glowSprites.fire, fz.x - fR, fz.y - 24 - fR, fR * 2, fR * 2);
     }
     if (decor.includes('lanterns')) {
       ctx.globalAlpha = 0.45 * glowBoost;
@@ -891,13 +881,15 @@ export class SnowWorld {
     }
     ctx.restore();
 
+    // 라벨 충돌 회피 및 렌더링 (세계수 > 화로 > 건물 > 패드)
+    this.drawResolvedLabels(ctx, ox, oy, demo);
+
     // 떠오르는 숫자/텍스트 팝업
     ctx.textAlign = 'center'; ctx.font = '800 14px system-ui, sans-serif';
     for (const fl of this.floaters) {
       const k = fl.life / fl.maxLife;
       const sc = k > 0.8 ? 1 + (1 - k) * 1.4 : 1;
-      ctx.save();
-      ctx.translate(fl.x, fl.y); ctx.scale(sc, sc);
+      ctx.save(); ctx.translate(fl.x, fl.y); ctx.scale(sc, sc);
       ctx.globalAlpha = Math.min(1, k * 1.5);
       ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(12,18,40,0.85)'; ctx.strokeText(fl.text, 0, 0);
       ctx.fillStyle = fl.color; ctx.fillText(fl.text, 0, 0);
@@ -905,18 +897,17 @@ export class SnowWorld {
     }
     ctx.restore();
 
-    // 6. 시간대별 대기 안개 그라데이션 (낮/황혼/밤/새벽)
+    // 시간대별 대기 안개
     const fog = ctx.createLinearGradient(0, 0, 0, H);
     fog.addColorStop(0, `rgba(${Math.round(atm.top[0])},${Math.round(atm.top[1])},${Math.round(atm.top[2])},${atm.top[3].toFixed(3)})`);
     fog.addColorStop(1, `rgba(${Math.round(atm.bot[0])},${Math.round(atm.bot[1])},${Math.round(atm.bot[2])},${atm.bot[3].toFixed(3)})`);
     ctx.fillStyle = fog; ctx.fillRect(0, 0, W, H);
 
-    // 7. 3겹 원근(Parallax) 눈 내림 + 눈보라 가로 바람 & 비네팅
+    // 3겹 원근 눈 내림
     const bz = this.blizzardAlpha;
     const flakeCol = style.sky === 'blossom' && bz < 0.3 ? '#ffe0f0' : '#ffffff';
     for (let li = 0; li < this.snowLayers.length; li++) {
-      const layer = this.snowLayers[li];
-      const windMult = 0.7 + li * 0.45;
+      const layer = this.snowLayers[li], windMult = 0.7 + li * 0.45;
       ctx.fillStyle = flakeCol;
       for (const f of layer) {
         f.y += f.vy * (1 + bz * 2.4) * dt;
@@ -931,21 +922,17 @@ export class SnowWorld {
     ctx.globalAlpha = 1;
 
     if (bz > 0.02) {
-      // 강한 가로 바람 줄무늬
       ctx.strokeStyle = `rgba(240, 248, 255, ${0.32 * bz})`; ctx.lineWidth = 1.4;
       for (let i = 0; i < 26; i++) {
-        const x = ((i * 97 + t * 920) % (W + 180)) - 90;
-        const y = (i * 53 + t * 240) % H;
+        const x = ((i * 97 + t * 920) % (W + 180)) - 90, y = (i * 53 + t * 240) % H;
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 75, y + 14); ctx.stroke();
       }
-      // 서리 비네팅
       const vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
-      vig.addColorStop(0, 'rgba(200,225,255,0)');
-      vig.addColorStop(1, `rgba(175,212,255,${0.48 * bz})`);
+      vig.addColorStop(0, 'rgba(200,225,255,0)'); vig.addColorStop(1, `rgba(175,212,255,${0.48 * bz})`);
       ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
     }
 
-    // 가상 조이스틱
+    // 가상 조이스틱 또는 하단 튜토리얼 알약 (measureText + 두 줄 줄바꿈 + 터치 구분)
     if (this.joy.active && !demo) {
       ctx.save();
       ctx.strokeStyle = 'rgba(255,255,255,0.48)'; ctx.lineWidth = 2.5;
@@ -955,62 +942,143 @@ export class SnowWorld {
       ctx.beginPath(); ctx.arc(this.joy.cx, this.joy.cy, 22, 0, 6.29); ctx.fill();
       ctx.restore();
     } else if (!visit && !demo && (S.stats?.treesChopped || 0) < 2) {
-      ctx.save();
-      ctx.font = '700 13px system-ui, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(12, 20, 48, 0.8)';
-      roundRect(ctx, W / 2 - 148, H - 96, 296, 32, 16); ctx.fill();
-      ctx.fillStyle = '#fff3cf';
-      ctx.fillText('화면을 드래그(또는 WASD)해 나무를 베고 사냥하세요!', W / 2, H - 75);
-      ctx.restore();
+      this.drawTutorialPill(ctx, W, H);
     }
     void rt;
   }
 
-  // 부드러운 방향성 타원 접지 그림자
+  drawTutorialPill(ctx, W, H) {
+    const msg = this.isTouch
+      ? '화면을 드래그해 나무를 베고 사냥하세요!'
+      : '화면을 드래그(또는 WASD)해 나무를 베고 사냥하세요!';
+    ctx.save();
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    const maxW = W - 40;
+    const tw = ctx.measureText(msg).width + 28;
+    let lines = [msg];
+    let boxW = tw;
+    if (tw > maxW) {
+      const mid = Math.floor(msg.length / 2);
+      const sp = msg.indexOf(' ', mid - 3);
+      const splitAt = sp > 0 ? sp : mid;
+      lines = [msg.slice(0, splitAt).trim(), msg.slice(splitAt).trim()];
+      boxW = Math.min(maxW, Math.max(ctx.measureText(lines[0]).width, ctx.measureText(lines[1]).width) + 28);
+    }
+    const lineH = 18;
+    const boxH = lines.length * lineH + 14;
+    const y0 = H - 72 - boxH;
+    ctx.fillStyle = 'rgba(12, 20, 48, 0.82)';
+    roundRect(ctx, W / 2 - boxW / 2, y0, boxW, boxH, 16);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(185, 212, 255, 0.25)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#fff3cf';
+    lines.forEach((ln, idx) => ctx.fillText(ln, W / 2, y0 + 19 + idx * lineH));
+    ctx.restore();
+  }
+
+  // 라벨 등록 (우선순위: 4=세계수, 3=화로, 2=건물, 1=패드)
+  queueLabel(x, y, title, sub, prio, color = '#ffe599') {
+    this.labels.push({ x, y, title, sub, prio, color });
+  }
+
+  drawResolvedLabels(ctx, ox, oy, demo) {
+    if (!this.labels.length) return;
+    ctx.save();
+    ctx.textAlign = 'center';
+    // 우선순위 내림차순 정렬
+    const sorted = [...this.labels].sort((a, b) => b.prio - a.prio);
+    const placed = [];
+    const p = this.player;
+
+    for (const lb of sorted) {
+      ctx.font = '800 11px system-ui, sans-serif';
+      const w1 = ctx.measureText(lb.title).width;
+      let w2 = 0;
+      if (lb.sub) {
+        ctx.font = '700 10px system-ui, sans-serif';
+        w2 = ctx.measureText(lb.sub).width;
+      }
+      const bw = Math.max(w1, w2) + 16;
+      const bh = lb.sub ? 34 : 20;
+      let lx = lb.x, ly = lb.y;
+
+      // 플레이어가 라벨 위에 서면 16px 위로 밀고 투명도 조절
+      let alpha = 1;
+      if (!demo && Math.abs(p.x - lx) < bw * 0.65 && Math.abs((p.y - 36) - ly) < 36) {
+        ly -= 16;
+        alpha = 0.55;
+      }
+
+      // 기존 배치된 라벨과 겹치면 14px씩 위로 밀어 충돌 회피 (최대 2회, 여전히 겹치면 숨김)
+      const overlaps = (cy) => placed.some((r) => Math.abs(lx - r.x) < (bw + r.w) * 0.52 && Math.abs(cy - r.y) < (bh + r.h) * 0.52);
+      if (overlaps(ly)) {
+        if (!overlaps(ly - 15)) ly -= 15;
+        else if (!overlaps(ly + 15)) ly += 15;
+        else continue;
+      }
+      placed.push({ x: lx, y: ly, w: bw, h: bh });
+
+      // 상단 HUD 영역(화면 위 140px)에 걸리면 알파 0.25
+      const screenY = ly + oy;
+      if (screenY < 140) alpha = Math.min(alpha, 0.25);
+
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgba(12, 20, 46, 0.72)';
+      roundRect(ctx, lx - bw / 2, ly - bh / 2, bw, bh, 9);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(185, 212, 255, 0.2)'; ctx.lineWidth = 1; ctx.stroke();
+
+      if (lb.sub) {
+        ctx.font = '800 11px system-ui, sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(lb.title, lx, ly - 4);
+        ctx.font = '700 10px system-ui, sans-serif';
+        ctx.fillStyle = lb.color;
+        ctx.fillText(lb.sub, lx, ly + 13);
+      } else {
+        ctx.font = '800 11px system-ui, sans-serif';
+        ctx.fillStyle = lb.color;
+        ctx.fillText(lb.title, lx, ly + 4);
+      }
+    }
+    ctx.restore();
+  }
+
   drawShadow(ctx, x, y, rx, ry, atm) {
     ctx.save();
-    ctx.fillStyle = 'rgba(22, 36, 72, 0.28)';
+    ctx.fillStyle = 'rgba(22, 36, 72, 0.3)';
     ctx.beginPath(); ctx.ellipse(x + atm.sunDx * 0.25, y + 3, rx, ry, 0, 0, 6.29); ctx.fill();
     ctx.restore();
   }
 
   drawGround(ctx, view, lp, t) {
-    // 외곽 경계
     ctx.strokeStyle = 'rgba(110, 140, 190, 0.35)'; ctx.lineWidth = 6;
     roundRect(ctx, -MAP_W, -MAP_H, MAP_W * 2, MAP_H * 2, 48); ctx.stroke();
 
-    // 다져진 마을 길 (세계수 광장 ↔ 각 시설 ↔ 농장 ↔ 부두)
     ctx.save();
-    ctx.strokeStyle = 'rgba(176, 158, 138, 0.36)';
-    ctx.lineCap = 'round'; ctx.lineWidth = 28;
+    ctx.strokeStyle = 'rgba(176, 158, 138, 0.36)'; ctx.lineCap = 'round'; ctx.lineWidth = 28;
     const paths = [[0, 10, 0, 120], [0, 10, 200, 70], [0, 10, -210, 65], [0, 10, -160, -130], [0, 10, 170, -125], [0, 10, 0, -200], [-140, 90, -280, 220], [0, 120, -115, SEA_Y - 12], [0, 120, 115, SEA_Y - 12]];
     for (const [x1, y1, x2, y2] of paths) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
     ctx.strokeStyle = 'rgba(232, 220, 204, 0.45)'; ctx.lineWidth = 14;
     for (const [x1, y1, x2, y2] of paths) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
     ctx.restore();
 
-    // 빙하 얼음 반사광 웅덩이 (동쪽/서쪽 설원)
     for (const [ix, iy, irx, iry] of [[310, 220, 62, 28], [-440, -110, 56, 26]]) {
       const ig = ctx.createLinearGradient(ix - irx, iy - iry, ix + irx, iy + iry);
-      ig.addColorStop(0, 'rgba(165, 225, 255, 0.58)');
-      ig.addColorStop(0.5, 'rgba(225, 248, 255, 0.72)');
-      ig.addColorStop(1, 'rgba(130, 195, 240, 0.52)');
-      ctx.fillStyle = ig;
-      ctx.beginPath(); ctx.ellipse(ix, iy, irx, iry, -0.15, 0, 6.29); ctx.fill();
+      ig.addColorStop(0, 'rgba(165, 225, 255, 0.58)'); ig.addColorStop(0.5, 'rgba(225, 248, 255, 0.72)'); ig.addColorStop(1, 'rgba(130, 195, 240, 0.52)');
+      ctx.fillStyle = ig; ctx.beginPath(); ctx.ellipse(ix, iy, irx, iry, -0.15, 0, 6.29); ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 1.8;
       ctx.beginPath(); ctx.moveTo(ix - irx * 0.4, iy - iry * 0.2); ctx.lineTo(ix + irx * 0.2, iy - iry * 0.45); ctx.stroke();
     }
 
-    // 중앙 돌 광장 + 세계수 레벨별 룬 장식
     ctx.fillStyle = 'rgba(228, 214, 192, 0.62)';
     ctx.beginPath(); ctx.ellipse(0, 8, 96, 70, 0, 0, 6.29); ctx.fill();
     ctx.strokeStyle = `rgba(${lp.glow}, 0.7)`; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.ellipse(0, 8, 96, 70, 0, 0, 6.29); ctx.stroke();
     if ((view.tree || 1) >= 4) {
       ctx.strokeStyle = `rgba(${lp.glow}, ${0.35 + 0.2 * Math.sin(t * 2)})`; ctx.lineWidth = 2;
-      ctx.setLineDash([8, 6]);
-      ctx.beginPath(); ctx.ellipse(0, 8, 114, 84, 0, 0, 6.29); ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.ellipse(0, 8, 114, 84, 0, 0, 6.29); ctx.stroke(); ctx.setLineDash([]);
     }
   }
 
@@ -1020,7 +1088,7 @@ export class SnowWorld {
       const cost = treeCost(S.tree), prog = S.treeProg || {};
       const tot = Object.values(cost).reduce((a, b) => a + b, 0);
       const cur = Object.entries(cost).reduce((a, [k, v]) => a + Math.min(v, prog[k] || 0), 0);
-      this.drawSinglePad(ctx, 0, 58, 34, '#ffd84d', cur / Math.max(1, tot), `세계수 Lv.${S.tree + 1}`, this.needText(cost, prog), pulse);
+      this.drawSinglePad(ctx, 0, 46, 34, '#ffd84d', cur / Math.max(1, tot), `세계수 Lv.${S.tree + 1}`, this.needText(cost, prog), pulse);
     }
     const mkt = ZONES.find((z) => z.id === 'market');
     this.drawSinglePad(ctx, mkt.x, mkt.y + 44, 34, '#63df98', 0, '자원 판매', '서면 골드 획득!', pulse);
@@ -1031,7 +1099,7 @@ export class SnowWorld {
       const cost = zoneCost(z.id, lv), prog = (S.zoneProg && S.zoneProg[z.id]) || {};
       const tot = Object.values(cost).reduce((a, b) => a + b, 0);
       const cur = Object.entries(cost).reduce((a, [k, v]) => a + Math.min(v, prog[k] || 0), 0);
-      this.drawSinglePad(ctx, z.x, z.y + (z.id === 'market' ? -42 : 42), 30, z.color, cur / Math.max(1, tot), lv ? `Lv.${lv + 1} 강화` : `${z.name} 건설`, this.needText(cost, prog), pulse);
+      this.drawSinglePad(ctx, z.x, z.y + (z.id === 'market' ? -44 : 44), 30, z.color, cur / Math.max(1, tot), lv ? `Lv.${lv + 1} 강화` : `${z.name} 건설`, this.needText(cost, prog), pulse);
     }
   }
 
@@ -1042,7 +1110,7 @@ export class SnowWorld {
 
   drawSinglePad(ctx, x, y, r, color, ratio, title, sub, pulse) {
     ctx.save();
-    ctx.fillStyle = 'rgba(14, 24, 56, 0.56)';
+    ctx.fillStyle = 'rgba(14, 24, 56, 0.54)';
     ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.72, 0, 0, 6.29); ctx.fill();
     ctx.strokeStyle = color; ctx.globalAlpha = 0.55 + pulse * 0.35; ctx.lineWidth = 2.5;
     ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.72, 0, 0, 6.29); ctx.stroke(); ctx.setLineDash([]);
@@ -1050,152 +1118,90 @@ export class SnowWorld {
       ctx.globalAlpha = 1; ctx.strokeStyle = '#fff4b8'; ctx.lineWidth = 4;
       ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.72, 0, -Math.PI / 2, -Math.PI / 2 + ratio * Math.PI * 2); ctx.stroke();
     }
-    ctx.globalAlpha = 1; ctx.textAlign = 'center';
-    ctx.font = '800 10px system-ui, sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,16,38,0.88)';
-    ctx.strokeText(title, x, y - 2); ctx.fillStyle = '#ffffff'; ctx.fillText(title, x, y - 2);
-    ctx.font = '700 9.5px system-ui, sans-serif';
-    ctx.strokeText(sub, x, y + 11); ctx.fillStyle = '#ffe599'; ctx.fillText(sub, x, y + 11);
     ctx.restore();
+    // 라벨은 충돌 회피 시스템에 등록(제목 11px y-4, 보조 10px y+13, 반투명 둥근 배경)
+    this.queueLabel(x, y, title, sub, 1, '#ffe599');
   }
 
-  // ---------- 세계수 Lv.1~10 단계별 진화 ----------
+  // ---------- 세계수 (스프라이트 + 레벨별 0.55~1.25배 스케일 + 뒤쪽 글로우/꽃가루) ----------
   drawWorldTree(ctx, lv, lp, t, atm) {
-    const sc = 0.76 + lv * 0.115;
-    const sway = Math.sin(t * 1.35) * (2.5 + this.blizzardAlpha * 4);
-    this.drawShadow(ctx, 0, 8, 48 * sc, 23 * sc, atm);
-    ctx.save();
+    const scale = 0.55 + ((lv - 1) / 9) * 0.7; // Lv1 0.55배 -> Lv10 1.25배
+    const sway = Math.sin(t * 1.2) * (1.5 + this.blizzardAlpha * 3);
+    this.drawShadow(ctx, 0, 10, 68 * scale, 28 * scale, atm);
 
-    // 뿌리 (Lv.3+부터 장엄하게 뻗어 나감)
-    ctx.fillStyle = '#5a3520';
-    ctx.beginPath();
-    ctx.moveTo(-24 * sc, 10); ctx.quadraticCurveTo(-15 * sc, -18 * sc, -11 * sc, -64 * sc);
-    ctx.lineTo(11 * sc, -64 * sc); ctx.quadraticCurveTo(15 * sc, -18 * sc, 24 * sc, 10);
-    ctx.closePath(); ctx.fill();
-    // 줄기 하이라이트 그라데이션
-    const tg = ctx.createLinearGradient(-14 * sc, 0, 14 * sc, 0);
-    tg.addColorStop(0, '#4d2c19'); tg.addColorStop(0.45, '#8c5838'); tg.addColorStop(1, '#442514');
-    ctx.fillStyle = tg;
-    ctx.beginPath();
-    ctx.moveTo(-16 * sc, 6); ctx.quadraticCurveTo(-11 * sc, -26 * sc, -9 * sc, -64 * sc);
-    ctx.lineTo(9 * sc, -64 * sc); ctx.quadraticCurveTo(11 * sc, -26 * sc, 16 * sc, 6);
-    ctx.closePath(); ctx.fill();
-
-    // 뻗은 가지 (Lv.3+)
-    if (lv >= 3) {
-      ctx.strokeStyle = '#6c4026'; ctx.lineCap = 'round'; ctx.lineWidth = 7 * sc;
-      ctx.beginPath();
-      ctx.moveTo(-4 * sc, -48 * sc); ctx.quadraticCurveTo(-24 * sc, -64 * sc, -36 * sc + sway * 0.5, -72 * sc);
-      ctx.moveTo(4 * sc, -50 * sc); ctx.quadraticCurveTo(24 * sc, -66 * sc, 36 * sc + sway * 0.5, -72 * sc);
-      ctx.stroke();
+    const sp = this.getSprite('worldtree');
+    if (sp) {
+      const h = 235 * scale;
+      const w = h * (sp.naturalWidth / sp.naturalHeight);
+      ctx.save();
+      ctx.translate(sway * 0.4, 8);
+      ctx.drawImage(sp, -w / 2, -h + 14 * scale, w, h);
+      // 신목 후광 & 꽃가루
+      if (lv >= 9) {
+        ctx.strokeStyle = `rgba(255, 240, 170, ${0.5 + 0.25 * Math.sin(t * 2.5)})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(0, -h + 8, 34 * scale, 8 * scale, 0, 0, 6.29); ctx.stroke();
+      }
+      for (let i = 0; i < 4 + lv * 2; i++) {
+        const a = i * 1.9 + t * 0.7;
+        const rx = Math.cos(a) * (45 + (i % 3) * 14) * scale;
+        const ry = -h * 0.55 + Math.sin(a * 1.3) * 32 * scale - ((t * 14 + i * 9) % 24);
+        ctx.fillStyle = `rgba(255,252,225,${0.45 + 0.5 * Math.sin(t * 3.5 + i)})`;
+        ctx.beginPath(); ctx.arc(rx, ry, 2.8 * scale, 0, 6.29); ctx.fill();
+      }
+      ctx.restore();
+      this.queueLabel(0, -h - 8, `세계수 Lv.${lv} ${TREE_NAMES[lv] || ''}`, '', 4, '#ffe07d');
+      return;
     }
 
-    // 다층 입체 수관 (그라데이션 + 림라이트)
-    const puffs = [
-      [0, -78, 45, lp.leaf2, lp.leaf1],
-      [-34, -64, 30, lp.leaf2, lp.leaf1],
-      [34, -64, 30, lp.leaf2, lp.leaf1],
-      [-18, -94, 28, lp.leaf1, lp.leaf3],
-      [18, -94, 28, lp.leaf1, lp.leaf3],
-      [0, -108, 32, lp.leaf1, lp.leaf3],
-    ];
+    // 폴백 벡터 세계수
+    const sc = 0.76 + lv * 0.115;
+    ctx.save();
+    ctx.fillStyle = '#5a3520';
+    ctx.beginPath(); ctx.moveTo(-24 * sc, 10); ctx.quadraticCurveTo(-15 * sc, -18 * sc, -11 * sc, -64 * sc); ctx.lineTo(11 * sc, -64 * sc); ctx.quadraticCurveTo(15 * sc, -18 * sc, 24 * sc, 10); ctx.closePath(); ctx.fill();
+    const puffs = [[0, -78, 45, lp.leaf2, lp.leaf1], [-34, -64, 30, lp.leaf2, lp.leaf1], [34, -64, 30, lp.leaf2, lp.leaf1], [0, -108, 32, lp.leaf1, lp.leaf3]];
     for (const [px, py, pr, cDark, cHi] of puffs) {
       const cx = px * sc + sway, cy = py * sc, rad = pr * sc;
       const g = ctx.createRadialGradient(cx - rad * 0.3, cy - rad * 0.3, rad * 0.1, cx, cy, rad);
       g.addColorStop(0, cHi); g.addColorStop(1, cDark);
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(cx, cy, rad, 0, 6.29); ctx.fill();
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rad, 0, 6.29); ctx.fill();
     }
-
-    // 꽃송이 & 황금 열매 (Lv.6+)
-    if (lv >= 6) {
-      const count = (lv - 5) * 4;
-      for (let i = 0; i < count; i++) {
-        const a = i * 2.39 + 0.5, r = (18 + (i % 4) * 11) * sc;
-        const fx = Math.cos(a) * r + sway, fy = -82 * sc + Math.sin(a) * r * 0.65;
-        ctx.fillStyle = lp.flower;
-        ctx.beginPath(); ctx.arc(fx, fy, 4.2 * sc, 0, 6.29); ctx.fill();
-        ctx.fillStyle = '#ffd84d';
-        ctx.beginPath(); ctx.arc(fx, fy, 1.8 * sc, 0, 6.29); ctx.fill();
-      }
-    }
-
-    // 신목 후광(Halo) & 떠다니는 정령 빛 입자 (Lv.9~10)
-    if (lv >= 9) {
-      ctx.strokeStyle = `rgba(255, 240, 170, ${0.5 + 0.25 * Math.sin(t * 2.5)})`;
-      ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.ellipse(sway, -142 * sc, 28 * sc, 7 * sc, 0, 0, 6.29); ctx.stroke();
-    }
-    for (let i = 0; i < 4 + lv * 2; i++) {
-      const a = i * 1.9 + t * 0.7;
-      const rx = Math.cos(a) * (36 + (i % 3) * 10) * sc + sway;
-      const ry = -78 * sc + Math.sin(a * 1.3) * 28 * sc - ((t * 14 + i * 9) % 24);
-      const tw = 0.5 + 0.5 * Math.sin(t * 3.5 + i);
-      ctx.fillStyle = `rgba(255,252,225,${tw})`;
-      ctx.beginPath(); ctx.arc(rx, ry, 2.8 * sc, 0, 6.29); ctx.fill();
-    }
-
-    // 레벨 배지
-    ctx.font = '800 11px system-ui, sans-serif'; ctx.textAlign = 'center';
-    const txt = `세계수 Lv.${lv} ${TREE_NAMES[lv] || ''}`;
-    const bw = ctx.measureText(txt).width + 14;
-    ctx.fillStyle = 'rgba(14, 22, 52, 0.84)';
-    roundRect(ctx, -bw / 2, -148 * sc - 10, bw, 20, 10); ctx.fill();
-    ctx.fillStyle = '#ffe07d'; ctx.fillText(txt, 0, -148 * sc + 4);
     ctx.restore();
+    this.queueLabel(0, -148 * sc, `세계수 Lv.${lv} ${TREE_NAMES[lv] || ''}`, '', 4, '#ffe07d');
   }
 
+  // ---------- 건물 6종 (스프라이트 150px / 화로 175px, 미건설 표지판 유지) ----------
   drawZoneBuilding(ctx, z, lv, t, atm) {
-    this.drawShadow(ctx, z.x, z.y + 4, 36, 16, atm);
-    ctx.save(); ctx.translate(z.x, z.y);
+    this.drawShadow(ctx, z.x, z.y + 4, z.id === 'furnace' ? 64 : 56, 22, atm);
     if (lv <= 0) {
+      ctx.save(); ctx.translate(z.x, z.y);
       ctx.fillStyle = '#6c4428'; ctx.fillRect(-3, -24, 6, 24);
       ctx.fillStyle = '#c48f5a'; roundRect(ctx, -24, -38, 48, 18, 5); ctx.fill();
       ctx.fillStyle = '#2d180a'; ctx.font = '800 9px system-ui,sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(z.name, 0, -26);
-      ctx.restore(); return;
+      ctx.restore();
+      return;
     }
 
-    if (z.id === 'furnace') {
-      const g = ctx.createLinearGradient(-24, -20, 24, 10);
-      g.addColorStop(0, '#7882a6'); g.addColorStop(1, '#3e4560');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, -10, 25, 0, 6.29); ctx.fill();
-      ctx.fillStyle = '#2c3045'; ctx.beginPath(); ctx.arc(0, -14, 18, 0, 6.29); ctx.fill();
-      const fl = 1 + 0.16 * Math.sin(t * 11);
-      ctx.fillStyle = '#ff5e24'; ctx.beginPath(); ctx.arc(0, -18, 16 * fl, 0, 6.29); ctx.fill();
-      ctx.fillStyle = '#ffa630'; ctx.beginPath(); ctx.arc(0, -20, 12 * fl, 0, 6.29); ctx.fill();
-      ctx.fillStyle = '#fff0a6'; ctx.beginPath(); ctx.arc(0, -22, 6 * fl, 0, 6.29); ctx.fill();
-    } else if (z.id === 'market') {
-      const wg = ctx.createLinearGradient(-28, 0, 28, 0);
-      wg.addColorStop(0, '#6a3e24'); wg.addColorStop(0.5, '#965d38'); wg.addColorStop(1, '#59331d');
-      ctx.fillStyle = wg; roundRect(ctx, -28, -24, 56, 25, 4); ctx.fill();
-      for (let i = 0; i < 5; i++) {
-        ctx.fillStyle = i % 2 ? '#e65245' : '#fff5e0';
-        roundRect(ctx, -31 + i * 12.4, -40, 12.4, 18, 3); ctx.fill();
-      }
-      ctx.fillStyle = '#ffd84d'; ctx.beginPath(); ctx.arc(0, -46, 9, 0, 6.29); ctx.fill();
-    } else {
-      // 입체 통나무 오두막 + 눈 덮인 지붕 + 따뜻한 창문
-      const wg = ctx.createLinearGradient(-28, 0, 28, 0);
-      wg.addColorStop(0, '#6a3e24'); wg.addColorStop(0.5, '#945b36'); wg.addColorStop(1, '#58321c');
-      ctx.fillStyle = wg; roundRect(ctx, -27, -27, 54, 29, 5); ctx.fill();
-      // 지붕
-      ctx.fillStyle = z.color;
-      ctx.beginPath(); ctx.moveTo(-34, -25); ctx.lineTo(0, -52); ctx.lineTo(34, -25); ctx.closePath(); ctx.fill();
-      // 지붕 눈 + 푸른 음영
-      ctx.fillStyle = '#d3e2f5';
-      ctx.beginPath(); ctx.moveTo(-35, -25); ctx.lineTo(0, -54); ctx.lineTo(35, -25); ctx.quadraticCurveTo(0, -34, -35, -25); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#f8fbff';
-      ctx.beginPath(); ctx.moveTo(-33, -27); ctx.lineTo(0, -54); ctx.lineTo(33, -27); ctx.quadraticCurveTo(0, -39, -33, -27); ctx.closePath(); ctx.fill();
-      // 창문 불빛
-      ctx.fillStyle = '#ffdf75'; roundRect(ctx, -16, -20, 12, 11, 2); ctx.fill();
-      ctx.fillStyle = '#472714'; roundRect(ctx, 4, -19, 13, 19, 2); ctx.fill();
+    const sp = this.getSprite(`bld_${z.id}`);
+    if (sp) {
+      const w = z.id === 'furnace' ? 175 : 150;
+      const h = w * (sp.naturalHeight / sp.naturalWidth);
+      ctx.save();
+      ctx.translate(z.x, z.y + 12);
+      ctx.drawImage(sp, -w / 2, -h, w, h);
+      ctx.restore();
+      this.queueLabel(z.x, z.y - h + 6, `${z.name} Lv.${lv}`, '', z.id === 'furnace' ? 3 : 2, '#fff2c2');
+      return;
     }
-    ctx.font = '800 10px system-ui, sans-serif'; ctx.textAlign = 'center';
-    const label = `${z.name} Lv.${lv}`;
-    const bw = ctx.measureText(label).width + 10;
-    ctx.fillStyle = 'rgba(14,22,52,0.8)'; roundRect(ctx, -bw / 2, -66, bw, 16, 8); ctx.fill();
-    ctx.fillStyle = '#fff2c2'; ctx.fillText(label, 0, -55);
+
+    // 폴백 벡터 건물
+    ctx.save(); ctx.translate(z.x, z.y);
+    ctx.fillStyle = '#7a4a2e'; roundRect(ctx, -27, -27, 54, 29, 5); ctx.fill();
+    ctx.fillStyle = z.color; ctx.beginPath(); ctx.moveTo(-34, -25); ctx.lineTo(0, -52); ctx.lineTo(34, -25); ctx.closePath(); ctx.fill();
     ctx.restore();
+    this.queueLabel(z.x, z.y - 60, `${z.name} Lv.${lv}`, '', z.id === 'furnace' ? 3 : 2, '#fff2c2');
+    void t;
   }
 
   drawRock(ctx, rk, atm) {
@@ -1208,20 +1214,28 @@ export class SnowWorld {
     ctx.restore();
   }
 
-  // 베이크된 소나무 스프라이트 + 바람 흔들림 + 타격 Wobble!
+  // ---------- 소나무 (높이 약 145px, 0.88~1.15 랜덤 스케일, 좌우 반전, wobble 유지) ----------
   drawPine(ctx, tr, t, atm) {
-    const sp = this.pineSprites[tr.variant];
-    const wind = Math.sin(t * 1.8 + tr.windPh) * (0.03 + this.blizzardAlpha * 0.08);
-    const wob = Math.sin(tr.wobble * 24) * tr.wobble * 0.16;
-    const sq = 1 + tr.wobble * 0.1;
-    this.drawShadow(ctx, tr.x, tr.y + 3, 20 * tr.scale, 9 * tr.scale, atm);
+    const wind = Math.sin(t * 1.8 + tr.windPh) * (0.025 + this.blizzardAlpha * 0.07);
+    const wob = Math.sin(tr.wobble * 24) * tr.wobble * 0.14;
+    const sq = 1 + tr.wobble * 0.08;
+    const spImg = this.getSprite('pine');
+
+    this.drawShadow(ctx, tr.x, tr.y + 3, 28 * tr.scale, 12 * tr.scale, atm);
     ctx.save();
     ctx.translate(tr.x, tr.y);
     ctx.transform(1, 0, wind + wob, 1, 0, 0);
-    ctx.scale(tr.scale * sq, tr.scale / sq);
-    ctx.drawImage(sp.canvas, -sp.ax, -sp.ay);
+    ctx.scale(tr.flip * tr.scale * sq, tr.scale / sq);
+    if (spImg) {
+      const h = 145;
+      const w = h * (spImg.naturalWidth / spImg.naturalHeight);
+      ctx.drawImage(spImg, -w / 2, -h + 8, w, h);
+    } else {
+      const sp = this.pineSprites[tr.variant];
+      ctx.drawImage(sp.canvas, -sp.ax, -sp.ay);
+    }
     ctx.restore();
-    if (tr.hp < tr.maxHp) this.drawMiniHp(ctx, tr.x, tr.y - 84 * tr.scale, tr.hp / tr.maxHp);
+    if (tr.hp < tr.maxHp) this.drawMiniHp(ctx, tr.x, tr.y - 135 * tr.scale, tr.hp / tr.maxHp);
   }
 
   drawOre(ctx, o, t, atm) {
@@ -1231,7 +1245,6 @@ export class SnowWorld {
     ctx.translate(o.x + wob, o.y);
     const sp = this.oreSprite;
     ctx.drawImage(sp.canvas, -sp.ax, -sp.ay);
-    // 반짝임 스파클
     const tw = 0.4 + 0.6 * Math.sin(t * 4.5 + o.x);
     ctx.fillStyle = `rgba(255,255,255,${tw})`;
     ctx.beginPath(); ctx.arc(6, -42, 3, 0, 6.29); ctx.fill();
@@ -1239,145 +1252,74 @@ export class SnowWorld {
     if (o.hp < o.maxHp) this.drawMiniHp(ctx, o.x, o.y - 52, o.hp / o.maxHp);
   }
 
-  // ---------- 2.5D 다파츠 플레이어 (파카·후드·목도리 물리·모자·장갑·부츠·4단계 액션) ----------
+  // ---------- 플레이어 (hero_idle / hero_walk / hero_attack, 키 약 86px, 발밑 중앙 앵커) ----------
   drawPlayer(ctx, S, visit, atm) {
     const p = this.player;
-    const hop = Math.abs(Math.sin(p.walk)) * 4.5 * p.speedRatio;
-    const breathY = Math.sin(p.breath) * 1.1;
-    const legSwing = Math.sin(p.walk) * 5 * p.speedRatio;
-    const sqX = 1 + p.squash * 0.14;
-    const sqY = 1 - p.squash * 0.12;
+    const isAttack = p.actionT > 0 && p.actionT < 0.72;
+    const isMoving = p.speedRatio > 0.12;
+    const spName = isAttack ? 'hero_attack' : isMoving ? 'hero_walk' : 'hero_idle';
+    const sp = this.getSprite(spName) || this.getSprite('hero_idle');
 
-    this.drawShadow(ctx, p.x, p.y + 3, 15, 7, atm);
+    const hop = isMoving ? Math.abs(Math.sin(p.walk)) * 4.5 * p.speedRatio : 0;
+    const breathS = !isMoving && !isAttack ? Math.sin(p.breath) * 0.015 : 0;
+    const sqX = 1 + p.squash * 0.12;
+    const sqY = 1 - p.squash * 0.1 + breathS;
 
-    // 2차 물리 목도리 꼬리 (월드 좌표로 그려 자연스럽게 펄럭임!)
-    ctx.save();
-    ctx.strokeStyle = '#ffd257'; ctx.lineCap = 'round'; ctx.lineWidth = 5.5;
-    ctx.beginPath();
-    ctx.moveTo(p.x - p.dir * 5, p.y - 21 - hop);
-    for (const nd of p.scarf) ctx.lineTo(nd.x, nd.y - hop * 0.5);
-    ctx.stroke();
-    ctx.strokeStyle = '#e04f4f'; ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(p.x - p.dir * 5, p.y - 21 - hop);
-    for (const nd of p.scarf) ctx.lineTo(nd.x, nd.y - hop * 0.5);
-    ctx.stroke();
-    ctx.restore();
+    this.drawShadow(ctx, p.x, p.y + 4, 22, 9, atm);
 
     ctx.save();
     ctx.translate(p.x, p.y);
 
-    // 등짐 스택
+    // 등짐 스택 (캐릭터 등 뒤쪽)
     if (!visit && p.bag.length > 0) {
-      const bx = -p.dir * 13;
+      const bx = -p.dir * 20;
       const show = Math.min(18, p.bag.length);
-      for (let i = 0; i < show; i++) this.drawItemIcon(ctx, bx, -17 - i * 5.2 - hop, p.bag[i], 0.72);
+      for (let i = 0; i < show; i++) this.drawItemIcon(ctx, bx, -24 - i * 5.2 - hop, p.bag[i], 0.78);
       if (p.bag.length >= this.bagCap(S)) {
-        ctx.font = '800 9.5px system-ui, sans-serif'; ctx.textAlign = 'center';
-        ctx.fillStyle = '#ffdf7a'; ctx.fillText('가방 가득!', 0, -52 - show * 4);
+        ctx.font = '800 10px system-ui, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffdf7a'; ctx.fillText('가방 가득!', 0, -94 - show * 2);
       }
     }
 
-    ctx.translate(0, -hop);
-    ctx.rotate(p.tilt);
-    ctx.scale(p.dir * sqX, sqY);
-
-    // 부츠 (좌우 교차 스윙)
-    ctx.fillStyle = '#3d281d';
-    roundRect(ctx, -6 - legSwing * 0.6, -5, 6, 6, 2.5); ctx.fill();
-    roundRect(ctx, 1 + legSwing * 0.6, -5, 6, 6, 2.5); ctx.fill();
-
-    // 둥근 파카 몸통 (그라데이션 + 하얀 털 테두리)
-    const cg = ctx.createLinearGradient(-11, -24, 11, -4);
-    cg.addColorStop(0, '#f06356'); cg.addColorStop(1, '#b8322a');
-    ctx.fillStyle = cg;
-    roundRect(ctx, -11, -24 + breathY, 22, 20, 8); ctx.fill();
-    ctx.fillStyle = '#f5f8ff';
-    roundRect(ctx, -11.5, -8 + breathY, 23, 4.5, 2.2); ctx.fill();
-    // 파카 지퍼 & 목도리 앞부분
-    ctx.fillStyle = '#ffd257'; roundRect(ctx, -9, -25 + breathY, 18, 4.5, 2.2); ctx.fill();
-
-    // 둥근 파카 후드(털) + 얼굴
-    ctx.fillStyle = '#f5f8ff';
-    ctx.beginPath(); ctx.arc(0, -31 + breathY, 11.5, 0, 6.29); ctx.fill();
-    ctx.fillStyle = '#ffe1be';
-    ctx.beginPath(); ctx.arc(1.5, -31 + breathY, 9.2, 0, 6.29); ctx.fill();
-    // 볼터치
-    ctx.fillStyle = 'rgba(255, 130, 130, 0.45)';
-    ctx.beginPath(); ctx.arc(6.5, -29 + breathY, 2.2, 0, 6.29); ctx.fill();
-    // 눈 (주기적 깜빡임!)
-    ctx.fillStyle = '#1f1814';
-    if (p.blinking > 0) {
-      ctx.fillRect(3.5, -31.5 + breathY, 3.5, 1.2);
-    } else {
-      ctx.beginPath(); ctx.arc(5.2, -31.5 + breathY, 1.6, 0, 6.29); ctx.fill();
-    }
-
-    // 방한 모자 + 폼폼 방울
-    const hg = ctx.createLinearGradient(-10, -44, 10, -32);
-    hg.addColorStop(0, '#466cc2'); hg.addColorStop(1, '#253e7a');
-    ctx.fillStyle = hg;
-    ctx.beginPath(); ctx.arc(0, -34 + breathY, 10.5, Math.PI, 0); ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.arc(0, -45.5 + breathY, 4, 0, 6.29); ctx.fill();
-
-    // 4단계 액션 모션 각도 계산 (준비 → 빠른 스윙 → 타격 → 복귀)
-    let toolAng = -0.35 + Math.sin(p.walk) * 0.25 * p.speedRatio;
-    let trailAlpha = 0;
-    if (p.actionT > 0) {
-      const a = p.actionT;
-      if (a < 0.28) toolAng = lerp(-0.35, -1.75, a / 0.28);             // 예비 동작
-      else if (a < 0.56) { toolAng = lerp(-1.75, 1.15, (a - 0.28) / 0.28); trailAlpha = 0.9; } // 빠른 스윙 + 트레일
-      else toolAng = lerp(1.15, -0.35, (a - 0.56) / 0.44);              // 복귀
-    }
-
-    // 장갑 낀 팔 & 도구
-    ctx.save();
-    ctx.translate(8, -15 + breathY);
-    ctx.rotate(toolAng);
-    ctx.fillStyle = '#3c4d7a'; ctx.beginPath(); ctx.arc(0, 0, 4, 0, 6.29); ctx.fill(); // 장갑
-    ctx.strokeStyle = '#7a4b2a'; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(0, 2); ctx.lineTo(0, -20); ctx.stroke();
-    ctx.fillStyle = p.actionKind === 'pick' ? '#8fd8ff' : '#e6eefc';
-    ctx.beginPath(); ctx.moveTo(0, -20); ctx.lineTo(10, -16); ctx.lineTo(8, -9); ctx.lineTo(0, -12); ctx.closePath(); ctx.fill();
-    ctx.restore();
-
-    // 스윙 모션 트레일 호!
-    if (trailAlpha > 0) {
-      ctx.save();
-      ctx.strokeStyle = `rgba(255, 250, 215, ${trailAlpha})`; ctx.lineWidth = 5; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.arc(10, -16, 26, -1.3, 0.85); ctx.stroke();
-      ctx.strokeStyle = `rgba(255, 210, 120, ${trailAlpha * 0.55})`; ctx.lineWidth = 10;
-      ctx.beginPath(); ctx.arc(10, -16, 23, -1.1, 0.65); ctx.stroke();
+    if (sp) {
+      const h = 86;
+      const w = h * (sp.naturalWidth / sp.naturalHeight);
+      ctx.translate(0, -hop);
+      ctx.rotate(p.tilt * 0.65);
+      ctx.scale(p.dir * sqX, sqY);
+      ctx.drawImage(sp, -w / 2, -h + 4, w, h);
       ctx.restore();
+      return;
     }
+
+    // 폴백 벡터 캐릭터
+    ctx.translate(0, -hop); ctx.rotate(p.tilt); ctx.scale(p.dir * sqX, sqY);
+    ctx.fillStyle = '#f06356'; roundRect(ctx, -11, -24, 22, 20, 8); ctx.fill();
+    ctx.fillStyle = '#ffe1be'; ctx.beginPath(); ctx.arc(1.5, -31, 9.2, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#253e7a'; ctx.beginPath(); ctx.arc(0, -34, 10.5, Math.PI, 0); ctx.fill();
     ctx.restore();
   }
 
+  // ---------- 동물 (deer 62×82, boar 74×52) ----------
   drawAnimal(ctx, an, atm) {
     const sh = Math.sin(an.wobble * 25) * an.wobble * 4;
     const hop = an.wait > 0 ? 0 : Math.abs(Math.sin(an.phase)) * 4.5;
-    this.drawShadow(ctx, an.x, an.y + 2, 15, 6.5, atm);
+    const sp = this.getSprite(`animal_${an.kind}`);
+    const [dw, dh] = an.kind === 'boar' ? [74, 52] : [62, 82];
+
+    this.drawShadow(ctx, an.x, an.y + 3, dw * 0.34, 9, atm);
     ctx.save(); ctx.translate(an.x + sh, an.y - hop); ctx.scale(an.dir, 1);
-    if (an.kind === 'boar') {
-      const g = ctx.createLinearGradient(-14, -18, 14, 0);
-      g.addColorStop(0, '#8a604b'); g.addColorStop(1, '#543628');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, -10, 15, 10.5, 0, 0, 6.29); ctx.fill();
+    if (sp) {
+      ctx.drawImage(sp, -dw / 2, -dh + 6, dw, dh);
+    } else if (an.kind === 'boar') {
+      ctx.fillStyle = '#6e4c3b'; ctx.beginPath(); ctx.ellipse(0, -10, 15, 10.5, 0, 0, 6.29); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(12, -8); ctx.lineTo(19, -13); ctx.lineTo(14, -4); ctx.fill();
-      ctx.fillStyle = '#1b1614'; ctx.beginPath(); ctx.arc(9, -12, 1.8, 0, 6.29); ctx.fill();
     } else {
-      const g = ctx.createLinearGradient(-14, -20, 14, 0);
-      g.addColorStop(0, '#c49566'); g.addColorStop(1, '#8c613b');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, -12, 14, 8.5, 0, 0, 6.29); ctx.fill();
-      const lg = an.wait > 0 ? 0 : Math.sin(an.phase) * 3;
-      ctx.fillRect(-8 + lg, -6, 3, 7); ctx.fillRect(5 - lg, -6, 3, 7);
+      ctx.fillStyle = '#a87c52'; ctx.beginPath(); ctx.ellipse(0, -12, 14, 8.5, 0, 0, 6.29); ctx.fill();
       ctx.beginPath(); ctx.arc(11, -21, 6.5, 0, 6.29); ctx.fill();
-      ctx.strokeStyle = '#5c3c22'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(9, -26); ctx.lineTo(5, -35); ctx.moveTo(11, -26); ctx.lineTo(16, -35); ctx.stroke();
-      ctx.fillStyle = '#e04f4f'; ctx.beginPath(); ctx.arc(16, -21, 2.2, 0, 6.29); ctx.fill();
     }
     ctx.restore();
-    if (an.hp < an.maxHp) this.drawMiniHp(ctx, an.x, an.y - 40, an.hp / an.maxHp);
+    if (an.hp < an.maxHp) this.drawMiniHp(ctx, an.x, an.y - dh, an.hp / an.maxHp);
   }
 
   drawWorker(ctx, w, atm) {
@@ -1394,21 +1336,25 @@ export class SnowWorld {
     ctx.restore();
   }
 
+  // ---------- 펫 (fox 46×40, bear 58×52) ----------
   drawPet(ctx, pt, atm) {
     const hop = pt.wait > 0 ? 0 : Math.abs(Math.sin(pt.phase)) * 4.5;
-    this.drawShadow(ctx, pt.x, pt.y + 2, 11, 4.8, atm);
+    const sp = this.getSprite(`pet_${pt.kind}`);
+    const [pw, ph] = pt.kind === 'bear' ? [58, 52] : [46, 40];
+    this.drawShadow(ctx, pt.x, pt.y + 2, pw * 0.3, 7, atm);
     ctx.save(); ctx.translate(pt.x, pt.y - hop); ctx.scale(pt.dir, 1);
-    ctx.fillStyle = '#f8fbff';
-    if (pt.kind === 'fox') {
+    if (sp) {
+      ctx.drawImage(sp, -pw / 2, -ph + 5, pw, ph);
+    } else if (pt.kind === 'fox') {
+      ctx.fillStyle = '#f8fbff';
       ctx.beginPath(); ctx.ellipse(-10, -7, 8.5, 4.2, -0.3, 0, 6.29); ctx.fill();
       ctx.beginPath(); ctx.ellipse(0, -6, 9.5, 5.2, 0, 0, 6.29); ctx.fill();
       ctx.beginPath(); ctx.arc(8.5, -11, 5.2, 0, 6.29); ctx.fill();
-      ctx.fillStyle = '#1b1d28'; ctx.beginPath(); ctx.arc(12.5, -11, 1.3, 0, 6.29); ctx.fill();
     } else {
+      ctx.fillStyle = '#8a5d3b';
       ctx.beginPath(); ctx.ellipse(0, -9, 13.5, 9.5, 0, 0, 6.29); ctx.fill();
       ctx.beginPath(); ctx.arc(10.5, -15, 7.2, 0, 6.29); ctx.fill();
       ctx.fillStyle = '#e85868'; ctx.fillRect(3, -12, 9.5, 3.2);
-      ctx.fillStyle = '#1b1d28'; ctx.beginPath(); ctx.arc(15, -15, 1.5, 0, 6.29); ctx.fill();
     }
     ctx.restore();
   }
@@ -1433,8 +1379,7 @@ export class SnowWorld {
   drawIceStatue(ctx, x, y, t, atm) {
     this.drawShadow(ctx, x, y + 2, 14, 6, atm);
     ctx.save(); ctx.translate(x, y);
-    ctx.fillStyle = 'rgba(170,230,255,0.88)';
-    ctx.fillRect(-14, -7, 28, 7);
+    ctx.fillStyle = 'rgba(170,230,255,0.88)'; ctx.fillRect(-14, -7, 28, 7);
     ctx.beginPath(); ctx.moveTo(-8, -7); ctx.lineTo(-2, -34); ctx.lineTo(8, -38); ctx.lineTo(10, -7); ctx.closePath(); ctx.fill();
     ctx.fillStyle = `rgba(255,255,255,${0.5 + 0.5 * Math.sin(t * 4)})`;
     ctx.beginPath(); ctx.arc(4, -26, 3, 0, 6.29); ctx.fill();
@@ -1464,15 +1409,13 @@ export class SnowWorld {
       ctx.fillStyle = '#6c4226'; ctx.fillRect(pr.x - 22, SEA_Y - 10, 44, 56);
       ctx.fillStyle = '#9e683e';
       for (let py = SEA_Y - 6; py < SEA_Y + 42; py += 9) ctx.fillRect(pr.x - 20, py, 40, 6);
-      ctx.font = '800 10px system-ui, sans-serif'; ctx.textAlign = 'center';
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,16,38,0.85)';
-      ctx.strokeText('얼음 낚시터', pr.x, SEA_Y + 60); ctx.fillStyle = '#9ce6ff'; ctx.fillText('얼음 낚시터', pr.x, SEA_Y + 60);
+      this.queueLabel(pr.x, SEA_Y + 60, '얼음 낚시터', '', 1, '#9ce6ff');
     }
 
     if (this.fishingPier) {
       const pr = this.fishingPier, bobY = pr.y + 52 + Math.sin(t * 7) * 3;
       ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.moveTo(this.player.x + 8, this.player.y - 20); ctx.lineTo(pr.x, bobY); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(this.player.x + 8, this.player.y - 34); ctx.lineTo(pr.x, bobY); ctx.stroke();
       ctx.fillStyle = '#ff5c5c'; ctx.beginPath(); ctx.arc(pr.x, bobY, 4.5, 0, 6.29); ctx.fill();
       ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(pr.x, bobY + 2, 3, 0, Math.PI); ctx.fill();
       ctx.strokeStyle = 'rgba(200,240,255,0.65)'; ctx.lineWidth = 1.5;
@@ -1490,9 +1433,6 @@ export class SnowWorld {
     ctx.save();
     ctx.fillStyle = 'rgba(92, 62, 42, 0.28)';
     roundRect(ctx, -405, 178, 205, 136, 16); ctx.fill();
-    ctx.font = '800 10.5px system-ui, sans-serif'; ctx.textAlign = 'center';
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,16,38,0.85)';
-    ctx.strokeText('설원 온실 농장 (밟아서 수확!)', -302, 172); ctx.fillStyle = '#b9f59d'; ctx.fillText('설원 온실 농장 (밟아서 수확!)', -302, 172);
     for (const pl of this.plots) {
       ctx.fillStyle = '#6e472d'; roundRect(ctx, pl.x - 24, pl.y - 18, 48, 36, 8); ctx.fill();
       ctx.strokeStyle = '#4f311d'; ctx.lineWidth = 1.5;
@@ -1509,6 +1449,7 @@ export class SnowWorld {
       }
     }
     ctx.restore();
+    this.queueLabel(-302, 166, '설원 온실 농장', '밟아서 수확!', 1, '#b9f59d');
   }
 
   drawItemIcon(ctx, x, y, type, sc = 1) {

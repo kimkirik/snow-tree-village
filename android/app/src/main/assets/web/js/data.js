@@ -29,7 +29,7 @@ export function treeCost(lv) {
 
 // 맵 위 건설/업그레이드 존 (직접 걸어가서 밟으면 자원이 날아가며 지어짐!)
 export const ZONES = [
-  { id: 'furnace', name: '거대 화로', desc: '마을 온도를 높이고 눈보라를 막습니다.', x: 0, y: 120, color: '#ff823a', baseCost: { wood: 10, gold: 20 } },
+  { id: 'furnace', name: '거대 화로', desc: '마을 온도를 높이고 눈보라를 막습니다.', x: 0, y: 215, color: '#ff823a', baseCost: { wood: 10, gold: 20 } },
   { id: 'market', name: '설원 교역소', desc: '통나무·고기를 팔아 골드를 벌어요. 레벨↑ 판매가↑', x: 200, y: 70, color: '#ffd447', baseCost: { wood: 12, meat: 5 } },
   { id: 'lumber', name: '벌목 캠프', desc: 'AI 벌목꾼을 보내 통나무를 자동 채집합니다.', x: -210, y: 65, color: '#d99552', baseCost: { wood: 14, gold: 30 } },
   { id: 'kitchen', name: '사냥꾼 주방', desc: '고기를 구워 주민 만족도와 식량을 책임집니다.', x: -160, y: -130, color: '#ff7a6b', baseCost: { wood: 14, meat: 8, gold: 35 } },
