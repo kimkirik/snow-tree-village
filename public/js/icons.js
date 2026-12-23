@@ -1,0 +1,35 @@
+// 인라인 SVG 아이콘 세트 (이모지 대신 사용)
+const P = {
+  wood: '<rect x="3" y="8" width="15" height="8" rx="4" fill="#b8763f"/><ellipse cx="18" cy="12" rx="3" ry="4" fill="#f0c48a"/><ellipse cx="18" cy="12" rx="1.4" ry="2" fill="none" stroke="#b8763f" stroke-width="1"/><path d="M6 10h8M7 14h6" stroke="#8a5328" stroke-width="1" stroke-linecap="round"/>',
+  water: '<path d="M12 3c3.5 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2.5-6 6-11z" fill="#6cc4ff"/><path d="M9.5 14a2.5 2.5 0 0 0 2.5 2.5" stroke="#e6f6ff" stroke-width="1.5" fill="none" stroke-linecap="round"/>',
+  food: '<path d="M12 21V9" stroke="#6f9a3e" stroke-width="2" stroke-linecap="round"/><ellipse cx="9" cy="8" rx="2.4" ry="3.6" fill="#e9c35a" transform="rotate(-25 9 8)"/><ellipse cx="15" cy="8" rx="2.4" ry="3.6" fill="#e9c35a" transform="rotate(25 15 8)"/><ellipse cx="9" cy="14" rx="2.4" ry="3.6" fill="#d9ad45" transform="rotate(-25 9 14)"/><ellipse cx="15" cy="14" rx="2.4" ry="3.6" fill="#d9ad45" transform="rotate(25 15 14)"/>',
+  ore: '<path d="M4 17l4-9 5-3 6 5 1 7-6 3z" fill="#8a86a8"/><path d="M8 8l5-3 6 5-6 2z" fill="#b9b4d6"/><path d="M13 12l1 8" stroke="#6a6688" stroke-width="1"/>',
+  essence: '<circle cx="12" cy="12" r="4.5" fill="#ffd45c"/><g stroke="#ffb02e" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></g>',
+  temp: '<rect x="10" y="3" width="4" height="13" rx="2" fill="none" stroke="#ffb07a" stroke-width="1.6"/><circle cx="12" cy="17.5" r="3.5" fill="#ff7a4a"/><rect x="11.2" y="8" width="1.6" height="8" fill="#ff7a4a"/>',
+  people: '<circle cx="9" cy="8" r="3" fill="#ffd9b0"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0z" fill="#e88b5a"/><circle cx="16.5" cy="9" r="2.4" fill="#ffd9b0"/><path d="M13.5 19a4 4 0 0 1 7.5-1.5V19z" fill="#5a9be8"/>',
+  smile: '<circle cx="12" cy="12" r="8.5" fill="#ffd45c"/><circle cx="9" cy="10" r="1.2" fill="#5a3a20"/><circle cx="15" cy="10" r="1.2" fill="#5a3a20"/><path d="M8.5 14a4 4 0 0 0 7 0" stroke="#5a3a20" stroke-width="1.5" fill="none" stroke-linecap="round"/>',
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="#ff6b8a"/>',
+  power: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z" fill="#ffcf5a"/>',
+  tree: '<path d="M12 21v-6" stroke="#8a5a35" stroke-width="2.5" stroke-linecap="round"/><circle cx="12" cy="9" r="6" fill="#ffb347"/><circle cx="9" cy="8" r="1.3" fill="#fff0c0"/><circle cx="14.5" cy="10.5" r="1.1" fill="#fff0c0"/><circle cx="13" cy="6" r="0.9" fill="#fff0c0"/>',
+  snow: '<g stroke="#cfe6ff" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="M9.5 4.5L12 6.5l2.5-2M9.5 19.5L12 17.5l2.5 2"/></g>',
+  medal: '<path d="M8 3h3l1 5-3 0zM13 3h3l-1 5h-3z" fill="#6f8ee8"/><circle cx="12" cy="14" r="6" fill="#ffcf5a"/><path d="M12 10.5l1.1 2.3 2.4.3-1.8 1.6.5 2.4-2.2-1.2-2.2 1.2.5-2.4-1.8-1.6 2.4-.3z" fill="#fff3c4"/>',
+  sound: '<path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/>',
+  mute: '<path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  save: '<path d="M5 4h11l3 3v13H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><rect x="8" y="4" width="7" height="5" fill="currentColor"/><rect x="8" y="13" width="8" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/>',
+  home: '<path d="M3.5 11.5L12 4l8.5 7.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 10v10h12V10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><rect x="10" y="14" width="4" height="6" fill="currentColor"/>',
+  build: '<path d="M14.5 4.5a4 4 0 0 0-5 5L4 15l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2.5-2.5-.5-.5-2.5z" fill="currentColor"/>',
+  event: '<circle cx="9" cy="8" r="3" fill="currentColor"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0z" fill="currentColor"/><path d="M17 4v6M14 7h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  rank: '<rect x="3" y="12" width="5" height="8" rx="1" fill="currentColor"/><rect x="9.5" y="6" width="5" height="14" rx="1" fill="currentColor"/><rect x="16" y="9" width="5" height="11" rx="1" fill="currentColor"/>',
+  book: '<path d="M4 5a2 2 0 0 1 2-2h12v15H6a2 2 0 0 0-2 2z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 20a2 2 0 0 1 2-2h12v3H6a2 2 0 0 1-2-1z" fill="currentColor"/><path d="M8 7h7M8 10h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+  back: '<path d="M14.5 5l-7 7 7 7" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+  trash: '<path d="M5 7h14M9 7V4.5h6V7M7 7l1 13h8l1-13" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+  fire: '<path d="M12 21c-4 0-6.5-2.6-6.5-6 0-3.6 3-5.6 4-9 2 1.5 3 3.5 3 5.5 1-1 1.5-2 1.5-3.5 2 1.8 4.5 4.2 4.5 7 0 3.4-2.5 6-6.5 6z" fill="#ff8a3d"/><path d="M12 21c-1.8 0-3-1.2-3-2.8 0-1.8 1.6-2.8 2.2-4.4 1.6 1.2 3.8 2.6 3.8 4.4 0 1.6-1.2 2.8-3 2.8z" fill="#ffd45c"/>',
+  check: '<circle cx="12" cy="12" r="9" fill="#5fc28a"/><path d="M7.5 12.5l3 3 6-6.5" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2" fill="#7a809e"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" stroke="#7a809e" stroke-width="2" fill="none"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 15V5a1 1 0 0 1 1-1h9" stroke="currentColor" stroke-width="1.8" fill="none"/>',
+  plus: '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+  minus: '<path d="M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+};
+export function icon(name, size = 18, cls = '') {
+  return `<svg class="ic ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ''}</svg>`;
+}

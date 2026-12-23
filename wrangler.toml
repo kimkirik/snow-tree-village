@@ -1,0 +1,8 @@
+name = "snow-tree-village"
+compatibility_date = "2026-06-01"
+pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "snow-tree-village-db"
+database_id = "f949c455-1671-4d70-9f9a-f3fc99153f6e"
