@@ -32,6 +32,11 @@ const P = {
   compass: '<circle cx="12" cy="12" r="9" fill="none" stroke="#8fd4ff" stroke-width="1.8"/><polygon points="15.5,8.5 13,13 8.5,15.5 11,11" fill="#ffd45c"/>',
   gift: '<rect x="4" y="10" width="16" height="10" rx="2" fill="#e86f88"/><rect x="3" y="7" width="18" height="4" rx="1" fill="#ff8ba4"/><path d="M12 7v13" stroke="#ffe599" stroke-width="2.4"/><path d="M12 7c-2-3-5-3-5-1s3 1 5 1c2 0 5 1 5-1s-3-2-5 1z" fill="none" stroke="#ffe599" stroke-width="1.8"/>',
   sparkle: '<path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z" fill="#ffd45c"/>',
+  meat: '<ellipse cx="11" cy="12" rx="7.5" ry="5.5" fill="#d9534f" transform="rotate(-18 11 12)"/><ellipse cx="11" cy="12" rx="5.2" ry="3.4" fill="#ff8a7a" transform="rotate(-18 11 12)"/><circle cx="13" cy="11.5" r="2" fill="#fff5e6"/><rect x="17" y="13" width="4" height="2.4" rx="1" fill="#fff5e6" transform="rotate(-18 17 13)"/>',
+  gold: '<circle cx="12" cy="12" r="8.5" fill="#f5b82e" stroke="#fff0a6" stroke-width="1.5"/><circle cx="12" cy="12" r="5.5" fill="#ffd84d"/><path d="M12 8.5v7M9.5 11.5h5" stroke="#b87700" stroke-width="1.6" stroke-linecap="round"/>',
+  crop: '<path d="M12 20V8" stroke="#6ea83e" stroke-width="2" stroke-linecap="round"/><ellipse cx="9" cy="9" rx="2.6" ry="4" fill="#a8e05f" transform="rotate(-25 9 9)"/><ellipse cx="15" cy="9" rx="2.6" ry="4" fill="#92d44c" transform="rotate(25 15 9)"/><circle cx="12" cy="6" r="2.2" fill="#ffd859"/>',
+  fish: '<path d="M4 12c3-4.5 9-5 13-1l3-3v8l-3-3c-4 4-10 3.5-13-1z" fill="#68c4ff"/><circle cx="8" cy="11" r="1.2" fill="#102040"/>',
+  shell: '<path d="M4 15c0-5 3.5-9 8-9s8 4 8 9l-3 3H7l-3-3z" fill="#f5b5d8"/><path d="M12 6v12M8 7.5l2 10.5M16 7.5l-2 10.5" stroke="#d47aa8" stroke-width="1.2"/>',
 };
 export function icon(name, size = 18, cls = '') {
   return `<svg class="ic ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ''}</svg>`;

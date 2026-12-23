@@ -4,12 +4,12 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
   <title>설원의 세계수 · Snow Tree Village</title>
-  <meta name="description" content="혹한의 설원에서 거대한 세계수를 키우고 생존 마을을 발전시키는 방치형 경영·소셜 웹 게임" />
+  <meta name="description" content="혹한의 설원에서 직접 나무를 베고 사냥하며 거대한 세계수와 생존 마을을 키우는 2.5D 아케이드·경영·소셜 게임" />
   <meta name="theme-color" content="#0b1330" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta property="og:title" content="설원의 세계수 (Snow Tree Village)" />
-  <meta property="og:description" content="세계수를 키워 눈보라를 이겨내고, 이웃 마을에 온기를 보내세요." />
+  <meta property="og:description" content="직접 나무를 베고 고기를 모아 골드를 벌고 세계수를 키워 보세요!" />
   <meta property="og:image" content="./icons/og.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
@@ -18,51 +18,60 @@
 </head>
 <body>
   <div id="app">
-    <header id="top">
-      <div class="who">
-        <div class="vname" id="vname">설원 마을</div>
-        <div class="nick" id="nick"></div>
+    <!-- 100% 풀스크린 2.5D 게임 캔버스 -->
+    <canvas id="game" aria-label="설원의 세계수 게임 화면"></canvas>
+
+    <!-- 상단 플로팅 미니멀 HUD -->
+    <header id="hud-top">
+      <div class="hud-left">
+        <div class="pill-title" id="hud-vname">설원 마을</div>
+        <div class="hud-res" id="hud-res"></div>
       </div>
-      <div class="top-actions">
-        <button class="icon-btn" id="btn-save" aria-label="서버에 저장"></button>
-        <button class="icon-btn" id="btn-mute" aria-label="소리 켜기/끄기"></button>
+      <div class="hud-right">
+        <button class="fab" id="btn-save" title="서버에 저장"></button>
+        <button class="fab" id="btn-mute" title="소리 켜기/끄기"></button>
       </div>
     </header>
-    <div id="resbar"></div>
-    <main id="screen">
-      <section id="tab-village" class="tab active">
-        <div class="scene-wrap">
-          <canvas id="scene" aria-label="내 마을 풍경"></canvas>
-          <div id="bz-banner" class="bz-banner hidden"></div>
-          <div class="scene-hint">세계수와 건물을 톡 눌러 직접 채집하세요</div>
-        </div>
-        <div class="panel-scroll" id="village-panel"></div>
-      </section>
-      <section id="tab-build" class="tab"></section>
-      <section id="tab-people" class="tab"></section>
-      <section id="tab-rank" class="tab"></section>
-      <section id="tab-guest" class="tab"></section>
-    </main>
-    <nav id="tabs">
-      <button data-tab="village" class="active"><span class="ti" data-icon="home"></span><span>내 마을</span></button>
-      <button data-tab="build"><span class="ti" data-icon="build"></span><span>건설/시설</span></button>
-      <button data-tab="people"><span class="ti" data-icon="event"></span><span>주민/이벤트</span></button>
-      <button data-tab="rank"><span class="ti" data-icon="rank"></span><span>랭킹</span></button>
-      <button data-tab="guest"><span class="ti" data-icon="book"></span><span>방명록/설정</span><i class="badge hidden" id="guest-badge"></i></button>
-    </nav>
 
-    <div id="visit" class="overlay hidden" role="dialog" aria-label="마을 방문">
-      <div class="visit-head">
-        <button class="back-btn" id="visit-back"></button>
-        <div class="visit-title" id="visit-title">마을 방문</div>
-      </div>
-      <div class="visit-body">
-        <div class="scene-wrap visit-scene"><canvas id="visit-canvas"></canvas></div>
-        <div class="panel-scroll" id="visit-panel"></div>
+    <!-- 눈보라 경고 / 방문 모드 배너 -->
+    <div id="top-banner" class="top-banner hidden"></div>
+
+    <!-- 우측 플로팅 액션 메뉴 (게임처럼 깔끔한 아이콘 버튼) -->
+    <aside id="hud-side">
+      <button class="side-btn" data-sheet="upgrade"><span class="si" data-icon="build"></span><b>강화</b></button>
+      <button class="side-btn" data-sheet="rank"><span class="si" data-icon="rank"></span><b>랭킹</b></button>
+      <button class="side-btn" data-sheet="cosmetic"><span class="si" data-icon="sparkle"></span><b>꾸미기</b></button>
+      <button class="side-btn" data-sheet="guest"><span class="si" data-icon="book"></span><b>방명록</b><i class="badge hidden" id="guest-badge"></i></button>
+    </aside>
+
+    <!-- 하단 좌측: 가방 용량 & 화로 부스트 -->
+    <div id="hud-bottom">
+      <div class="bag-pill" id="hud-bag">가방 0/12</div>
+      <button class="boost-btn" id="btn-boost">장작 투입 +8°C</button>
+    </div>
+
+    <!-- 방문 모드 하단 바 -->
+    <div id="visit-bar" class="visit-bar hidden">
+      <button class="btn" id="visit-back">내 마을로</button>
+      <button class="btn primary" id="visit-trade">마을 거래</button>
+      <button class="btn heart" id="visit-heart">온기</button>
+      <button class="btn" id="visit-gb">방명록</button>
+    </div>
+
+    <!-- 슬라이드 시트 (강화 / 랭킹 / 꾸미기 / 방명록·설정) -->
+    <div id="sheet" class="sheet hidden">
+      <div class="sheet-card">
+        <div class="sheet-head">
+          <h2 id="sheet-title">메뉴</h2>
+          <button class="fab sm" id="sheet-close">✕</button>
+        </div>
+        <div class="sheet-body" id="sheet-body"></div>
       </div>
     </div>
 
+    <!-- 첫 진입 닉네임 설정 -->
     <div id="onboard" class="overlay hidden"></div>
+    <!-- 모달 & 토스트 -->
     <div id="modal" class="modal hidden"></div>
     <div id="toast"></div>
   </div>
