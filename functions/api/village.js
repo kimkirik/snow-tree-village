@@ -36,6 +36,8 @@ export async function onRequestGet({ request, env }) {
       sat: typeof snap.sat === 'number' ? snap.sat : 60,
       residents: typeof snap.residents === 'number' ? snap.residents : 4,
       furnacePower: typeof snap.furnacePower === 'number' ? snap.furnacePower : 2,
+      style: snap.style && typeof snap.style === 'object' ? snap.style : { sky: 'aurora', light: 'gold', decor: [] },
+      relics: Array.isArray(snap.relics) ? snap.relics : [],
     };
   }
 

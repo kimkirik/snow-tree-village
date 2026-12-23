@@ -29,6 +29,9 @@ const P = {
   copy: '<rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 15V5a1 1 0 0 1 1-1h9" stroke="currentColor" stroke-width="1.8" fill="none"/>',
   plus: '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
   minus: '<path d="M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+  compass: '<circle cx="12" cy="12" r="9" fill="none" stroke="#8fd4ff" stroke-width="1.8"/><polygon points="15.5,8.5 13,13 8.5,15.5 11,11" fill="#ffd45c"/>',
+  gift: '<rect x="4" y="10" width="16" height="10" rx="2" fill="#e86f88"/><rect x="3" y="7" width="18" height="4" rx="1" fill="#ff8ba4"/><path d="M12 7v13" stroke="#ffe599" stroke-width="2.4"/><path d="M12 7c-2-3-5-3-5-1s3 1 5 1c2 0 5 1 5-1s-3-2-5 1z" fill="none" stroke="#ffe599" stroke-width="1.8"/>',
+  sparkle: '<path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z" fill="#ffd45c"/>',
 };
 export function icon(name, size = 18, cls = '') {
   return `<svg class="ic ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ''}</svg>`;

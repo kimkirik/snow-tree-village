@@ -1,5 +1,5 @@
-// 설원의 세계수 — 메인 UI 컨트롤러
-import { RES, FACILITIES, FAC_ORDER, WORKER_FACS, TREE_NAMES, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, facCost, facMaxLevel, workerCap, housingCap, calcPower, hasBadWord, esc, fmt, timeAgo, todayKey, SAVE_KEY } from './data.js';
+// 설원의 세계수 — 메인 UI 컨트롤러 (v1.1.0)
+import { RES, FACILITIES, FAC_ORDER, WORKER_FACS, TREE_NAMES, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, EXPEDITIONS, RELICS, COSMETICS, DAILY_QUESTS, CHECKIN_REWARDS, VISITOR_EVENTS, treeCost, facCost, facMaxLevel, workerCap, housingCap, hasBadWord, esc, fmt, timeAgo, todayKey, SAVE_KEY } from './data.js';
 import * as G from './game.js';
 import { VillageRenderer } from './render.js';
 import { sfx, setMuted, unlock, startWind, stopWind } from './audio.js';
@@ -9,8 +9,8 @@ import { api } from './api.js';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
-let S = null; // 게임 상태
-const rt = { blizzard: false, blizzardEnd: 0, blizzardTree: 1, safeSec: 0, totalSec: 0, boostUntil: 0, warned: false, events: [], woodOk: true };
+let S = null;
+const rt = { blizzard: false, blizzardEnd: 0, blizzardTree: 1, safeSec: 0, totalSec: 0, boostUntil: 0, warned: false, events: [], woodOk: true, visitor: null };
 let tab = 'village';
 let renderer, visitRenderer;
 let visitData = null;
@@ -29,7 +29,8 @@ function updateLive() {
   }
   for (const el of $$('[data-dis]')) { const f = dis[el.dataset.dis]; if (f) el.disabled = !!f(); }
 }
-const costHtml = (cost) => Object.entries(cost).map(([k, v]) => `<span class="cost ${S.res[k] >= v ? '' : 'lack'}">${icon(k, 14)}${fmt(v)}</span>`).join('');
+const costHtml = (cost) => Object.entries(cost || {}).map(([k, v]) => `<span class="cost ${(S.res[k] || 0) >= v ? '' : 'lack'}">${icon(k, 14)}${fmt(v)}</span>`).join('');
+const gainHtml = (gain) => Object.entries(gain || {}).map(([k, v]) => k === 'titlePoints' ? `<span class="cost">${icon('medal', 14)}+${v}</span>` : k === 'sat' ? `<span class="cost">${icon('smile', 14)}+${v}</span>` : `<span class="cost">${icon(k, 14)}+${fmt(v)}</span>`).join('');
 const rate = (v) => (v >= 0 ? '+' : '') + (Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v));
 
 // ---------- 토스트 & 모달 ----------
@@ -114,7 +115,21 @@ function blizzardCard() {
 }
 function renderVillagePanel() {
   const el = $('#village-panel');
+  const canCk = G.canCheckin(S);
+  const ckIdx = (S.checkin?.streak || 0) % CHECKIN_REWARDS.length;
+  const expDone = S.expedition && Date.now() >= S.expedition.endsAt;
   el.innerHTML = `
+  ${rt.visitor ? `<div class="card visitor-card">
+    <div class="card-h">${icon('sparkle', 18)}<b>${esc(rt.visitor.who)}이(가) 마을에 찾아왔어요!</b><span class="pill warm">특별 이벤트</span></div>
+    <p class="muted">${esc(rt.visitor.title)}</p>
+    <button class="btn primary wide" data-act="open-visitor">만나러 가기</button>
+  </div>` : ''}
+  ${canCk ? `<div class="card checkin-card">
+    <div class="row-sp"><div><b>${icon('gift', 16)} ${ckIdx + 1}일차 출석 선물 도착!</b><div class="small muted">${CHECKIN_REWARDS[ckIdx].label}</div></div><button class="btn primary sm" data-act="checkin">받기</button></div>
+  </div>` : ''}
+  ${expDone ? `<div class="card checkin-card">
+    <div class="row-sp"><div><b>${icon('compass', 16)} 설원 탐험대가 돌아왔어요!</b><div class="small muted">보상과 고대 유물을 확인하세요.</div></div><button class="btn primary sm" data-act="exp-claim">수령</button></div>
+  </div>` : ''}
   <div class="stats-grid">
     <div class="stat">${icon('temp', 20)}<div><small>마을 온도</small>${L('v-temp', () => `<b class="${tempCls(S.temp)}">${S.temp.toFixed(1)}°C · ${tempLabel(S.temp)}</b>`)}</div></div>
     <div class="stat">${icon('smile', 20)}<div><small>만족도</small>${L('v-sat', () => `<b>${Math.round(S.sat)} <i class="muted">(생산 ×${G.satMult(S).toFixed(2)})</i></b>`)}</div></div>
@@ -122,12 +137,91 @@ function renderVillagePanel() {
     <div class="stat">${icon('power', 20)}<div><small>전투력</small>${L('v-pow', () => `<b>${fmt(G.myPower(S))}</b>`)}</div></div>
   </div>
   <div class="card tree-card">
-    ${L('tree-info', () => `<div class="card-h">${icon('tree', 20)}<b>세계수 Lv.${S.tree} · ${TREE_NAMES[S.tree]}</b><span class="pill warm">온기 +${G.treeWarmth(S)}°C</span></div>
-      ${S.tree < 10 ? `<p class="muted">장작·물·태양 정수를 바치면 세계수가 자라 마을이 따뜻해지고, 시설 최대 레벨이 올라가요.</p>
+    ${L('tree-info', () => `<div class="card-h">${icon('tree', 20)}<b>세계수 Lv.${S.tree} · ${TREE_NAMES[S.tree]}</b><span class="pill warm">온기 +${G.treeWarmth(S).toFixed(1).replace('.0', '')}°C</span></div>
+      ${S.tree < 10 ? `<p class="muted">장작·물·태양 정수를 바치면 세계수가 자라 마을이 따뜻해지고, 겨울 동물 친구들이 찾아와요.</p>
       <div class="cost-row">${costHtml(treeCost(S.tree))}</div>` : '<p class="gold">세계수가 신목이 되었습니다! 설원 전체가 당신의 온기를 느낍니다.</p>'}`, 'div')}
     <button class="btn primary wide" data-act="feed" ${D('feed', () => S.tree >= 10 || !G.canAfford(S, treeCost(S.tree)))}>${icon('essence', 18)} 세계수에 바치기</button>
   </div>
+  <div class="quick-row">
+    <button class="btn" data-act="open-cosmetics">${icon('sparkle', 16)} 마을 꾸미기 (${S.titlePoints}P)</button>
+    <button class="btn" data-act="go-exp">${icon('compass', 16)} 설원 탐험대</button>
+  </div>
   ${blizzardCard()}`;
+}
+
+// ----- 마을 꾸미기 모달 -----
+function openCosmetics() {
+  const renderSection = (title, cat) => {
+    const items = COSMETICS[cat];
+    const unlocked = S.unlockedCosmetics[cat] || [];
+    return `<div class="cos-sec"><h4>${title}</h4><div class="cos-grid">${items.map((it) => {
+      const has = unlocked.includes(it.id);
+      const on = cat === 'decor' ? (S.style.decor || []).includes(it.id) : S.style[cat] === it.id;
+      return `<button class="cos-item ${on ? 'on' : ''}" data-cos-cat="${cat}" data-cos-id="${it.id}">
+        <b>${esc(it.name)}</b>
+        <small>${esc(it.desc)}</small>
+        <span class="pill ${on ? 'warm' : ''}">${on ? '장착 중' : has ? '장착' : `${it.cost}P 해금`}</span>
+      </button>`;
+    }).join('')}</div></div>`;
+  };
+  const m = $('#modal');
+  const paint = () => {
+    m.innerHTML = `<div class="modal-card modal-tall">
+      <div class="row-sp"><h3>${icon('sparkle', 18)} 마을 꾸미기</h3><span class="pill warm">${icon('medal', 12)} ${S.titlePoints}P</span></div>
+      <p class="muted small">꾸민 하늘·불빛·장식은 다른 유저가 내 마을을 방문할 때도 그대로 보여요!</p>
+      <div class="cos-scroll">${renderSection('하늘 테마', 'sky')}${renderSection('세계수 불빛 색', 'light')}${renderSection('마을 장식 (복수 장착 가능)', 'decor')}</div>
+      <div class="modal-btns"><button class="btn primary" data-close="1">닫기</button></div>
+    </div>`;
+  };
+  paint();
+  m.classList.remove('hidden');
+  m.onclick = (e) => {
+    if (e.target.closest('[data-close]')) { m.classList.add('hidden'); m.onclick = null; renderVillagePanel(); return; }
+    const b = e.target.closest('[data-cos-id]');
+    if (!b) return;
+    const res = G.buyOrEquipCosmetic(S, b.dataset.cosCat, b.dataset.cosId);
+    if (res === 'points') { sfx.error(); return toast('칭호 포인트가 부족해요. 업적·눈보라·탐험으로 모아 보세요!', 'bad'); }
+    sfx.upgrade(); G.save(S); markDirty();
+    if (renderer) renderer.sayRandom('마을이 더 예뻐졌어!');
+    paint();
+  };
+}
+
+// ----- 방문객 랜덤 이벤트 모달 -----
+function openVisitorModal() {
+  const ev = rt.visitor;
+  if (!ev) return;
+  const m = $('#modal');
+  m.innerHTML = `<div class="modal-card">
+    <h3>${icon('sparkle', 18)} ${esc(ev.title)}</h3>
+    <p class="intro">${esc(ev.text)}</p>
+    <div class="visitor-choices">${ev.choices.map((c, i) => {
+      const ok = G.canAfford(S, c.cost);
+      return `<button class="btn ${i === 0 ? 'primary' : ''} wide" data-vc="${i}" ${ok ? '' : 'disabled'}>${esc(c.label)}</button>`;
+    }).join('')}</div>
+    <div class="modal-btns"><button class="btn" data-vc="-1">나중에</button></div>
+  </div>`;
+  m.classList.remove('hidden');
+  m.onclick = (e) => {
+    const b = e.target.closest('[data-vc]');
+    if (!b) return;
+    const idx = +b.dataset.vc;
+    m.classList.add('hidden'); m.onclick = null;
+    if (idx < 0) return;
+    const ch = ev.choices[idx];
+    if (!G.canAfford(S, ch.cost)) return toast('자원이 부족해요.', 'bad');
+    G.pay(S, ch.cost);
+    for (const [k, v] of Object.entries(ch.gain || {})) {
+      if (k === 'titlePoints') S.titlePoints += v;
+      else if (k === 'sat') S.sat = Math.min(100, S.sat + v);
+      else S.res[k] += v;
+    }
+    rt.visitor = null;
+    S.nextVisitorAt = Date.now() + (150 + Math.random() * 90) * 1000;
+    sfx.success(); toast(ch.msg, 'good');
+    if (renderer) renderer.sayRandom('반가운 손님이었어!');
+    checkAch(); G.save(S); renderVillagePanel();
+  };
 }
 
 // ----- 건설/시설 -----
@@ -161,13 +255,64 @@ function facProdText(id) {
   if (id === 'housing') return `주민 정원 <b>${housingCap(lv)}명</b>`;
   if (!lv) return '<span class="muted">건설하면 자동 생산이 시작돼요.</span>';
   const w = Math.min(S.workers[id], workerCap(lv));
-  return Object.entries(FACILITIES[id].prod).map(([k, v]) => `${icon(k, 14)} <b>${rate(v * lv * (0.4 + 0.3 * w) * G.satMult(S) * 60)}/분</b>`).join(' ') + ` · 일꾼 ${w}/${workerCap(lv)}`;
+  const rm = 1 + G.relicBonus(S).prod;
+  return Object.entries(FACILITIES[id].prod).map(([k, v]) => `${icon(k, 14)} <b>${rate(v * lv * (0.4 + 0.3 * w) * G.satMult(S) * rm * 60)}/분</b>`).join(' ') + ` · 일꾼 ${w}/${workerCap(lv)}`;
 }
 
-// ----- 주민/이벤트 -----
+// ----- 주민/이벤트 (탐험대 · 고대 유물 · 일일 퀘스트 포함) -----
 function renderPeople() {
+  G.ensureDaily(S);
   const el = $('#tab-people');
+  const relicCount = Object.keys(S.relics || {}).length;
+  const totalRelics = Object.keys(RELICS).length;
   el.innerHTML = `<div class="page">
+    <div class="page-h"><h2>일일 퀘스트 & 출석</h2><span class="pill warm">연속 ${S.checkin?.streak || 0}일</span></div>
+    <div class="card">
+      ${G.canCheckin(S)
+        ? `<div class="row-sp"><span>${icon('gift', 16)} 오늘 출석 선물이 기다려요!</span><button class="btn primary sm" data-act="checkin">출석 보상 받기</button></div>`
+        : `<div class="row-sp small muted"><span>${icon('check', 14)} 오늘 출석 완료! 내일 또 선물을 받으세요.</span><b>${S.checkin.streak}일차</b></div>`}
+      <div class="dq-list">${DAILY_QUESTS.map((q) => {
+        const cur = Math.min(q.goal, S.daily[q.key] || 0);
+        const claimed = !!S.daily.claimed[q.id];
+        const ready = cur >= q.goal && !claimed;
+        return `<div class="dq-item ${claimed ? 'done' : ''}">
+          <div class="grow"><b>${q.name}</b><small class="muted"> (${cur}/${q.goal}) · ${q.desc}</small><div class="cost-row">${gainHtml(q.reward)}</div></div>
+          <button class="btn ${ready ? 'primary' : ''} sm" data-dq="${q.id}" ${ready ? '' : 'disabled'}>${claimed ? '완료' : '수령'}</button>
+        </div>`;
+      }).join('')}</div>
+    </div>
+
+    <div class="page-h" id="sec-exp"><h2>설원 탐험대</h2><span class="pill">유물 ${relicCount}/${totalRelics}</span></div>
+    <div class="card">
+      ${L('exp-status', () => {
+        if (!S.expedition) return '<p class="muted small">탐험대를 보내면 대량의 자원과 영구 버프 고대 유물을 발견할 수 있어요.</p>';
+        const ex = EXPEDITIONS.find((e) => e.id === S.expedition.id);
+        const left = Math.max(0, Math.ceil((S.expedition.endsAt - Date.now()) / 1000));
+        if (left <= 0) return `<div class="row-sp"><b>${icon('compass', 16)} ${ex.name} 탐험 완료!</b><button class="btn primary sm" data-act="exp-claim">보상 수령</button></div>`;
+        const total = Math.max(1, (S.expedition.endsAt - S.expedition.startedAt) / 1000);
+        const pct = Math.min(100, Math.round(((total - left) / total) * 100));
+        return `<div class="row-sp"><b>${icon('compass', 16)} ${ex.name} 탐험 중…</b><span class="pill warm">${Math.floor(left / 60)}분 ${String(left % 60).padStart(2, '0')}초</span></div>${meter(pct, 100, 'good')}`;
+      }, 'div')}
+      <div class="exp-list">${EXPEDITIONS.map((ex) => {
+        const lock = S.tree < ex.reqTree;
+        const dur = Math.round(ex.sec * (1 - G.relicBonus(S).expSpeed));
+        return `<div class="exp-item">
+          <div class="grow">
+            <b>${ex.name}</b> <span class="muted small">${Math.round(dur / 60)}분 · 유물 확률 ${Math.round(ex.relicChance * 100)}%</span>
+            <div class="small muted">${ex.desc}</div>
+            <div class="cost-row small">비용: ${costHtml(ex.cost)}</div>
+          </div>
+          <button class="btn primary sm" data-exp="${ex.id}" ${D('exp-' + ex.id, () => !!S.expedition || lock || !G.canAfford(S, ex.cost))}>${lock ? `Lv.${ex.reqTree}` : '파견'}</button>
+        </div>`;
+      }).join('')}</div>
+    </div>
+
+    <div class="page-h"><h2>고대 유물 도감</h2><span class="pill">${relicCount}/${totalRelics}</span></div>
+    <div class="relic-grid">${Object.entries(RELICS).map(([id, r]) => {
+      const has = !!S.relics[id];
+      return `<div class="relic ${has ? 'done' : ''}">${icon(has ? 'sparkle' : 'lock', 18)}<div><b>${r.name}</b><small>${r.desc}</small></div></div>`;
+    }).join('')}</div>
+
     <div class="page-h"><h2>주민 배치</h2>${L('p-idle', () => `<span class="pill">대기 주민 ${G.idle(S)}명 / 전체 ${S.residents}명</span>`)}</div>
     <div class="card">
       ${L('p-sat', () => {
@@ -177,7 +322,7 @@ function renderPeople() {
           <li class="${S.temp >= -10 ? 'ok' : 'bad'}">온도: ${S.temp.toFixed(1)}°C (${tempLabel(S.temp)})</li>
           <li class="${fed ? 'ok' : 'bad'}">식량: ${fed ? '충분' : '부족!'} (소모 ${(G.foodUse(S) * 60).toFixed(1)}/분)</li>
           <li>만족도 50 이상 + 식량 10 이상이면 20초마다 주민이 늘어요 (정원 ${housingCap(S.fac.housing)}명)</li>
-          <li>생산 보너스: ×${G.satMult(S).toFixed(2)}</li>
+          <li>생산 보너스: ×${(G.satMult(S) * (1 + G.relicBonus(S).prod)).toFixed(2)}</li>
         </ul>`;
       }, 'div')}
     </div>
@@ -190,12 +335,14 @@ function renderPeople() {
         <button data-w="${id}" data-d="1" ${D('wp-' + id, () => G.idle(S) <= 0 || S.workers[id] >= workerCap(S.fac[id]))}>${icon('plus', 16)}</button>
       </div>
     </div>`).join('')}
+
     <div class="page-h"><h2>눈보라 이벤트</h2></div>
     ${blizzardCard()}
     <div class="card">
       <div class="row-sp"><span>${icon('snow', 16)} 눈보라 생존</span><b>${S.stats.blizzards}회</b></div>
-      <div class="row-sp"><span>${icon('medal', 16)} 칭호 포인트</span><b>${S.titlePoints}</b></div>
+      <div class="row-sp"><span>${icon('medal', 16)} 칭호 포인트</span><b>${S.titlePoints}P</b></div>
     </div>
+
     <div class="page-h"><h2>업적 & 칭호</h2><span class="pill">${Object.keys(S.achievements).length}/${ACHIEVEMENTS.length}</span></div>
     <div class="ach-list">${ACHIEVEMENTS.map((a) => {
       const done = !!S.achievements[a.id];
@@ -220,7 +367,6 @@ function mergedRanking() {
 function renderRank() {
   const el = $('#tab-rank');
   const all = mergedRanking();
-  const k = sortKey[rankSort];
   const myIdx = all.findIndex((p) => p.me);
   const me = all[myIdx];
   const top = all.slice(0, 50);
@@ -247,7 +393,6 @@ function renderRank() {
     </button>`).join('')}</div>
     <p class="muted small center pad">랭킹은 60초마다 갱신돼요 · 줄을 누르면 그 마을을 방문합니다</p>
   </div>`;
-  void k;
 }
 async function loadRankings(force = false) {
   if (rankState.loading) return;
@@ -256,9 +401,8 @@ async function loadRankings(force = false) {
     const d = await api.rankings(rankSort, force);
     rankState = { loading: false, list: d.players || [], offline: false, at: Date.now(), cached: !!d.cached };
   } catch (e) {
-    rankState = { loading: false, list: rankState.list || [], offline: !!e.offline || true, at: Date.now() };
+    rankState = { loading: false, list: rankState.list || [], offline: true, at: Date.now() };
   }
-  // TOP 10 업적용 최고 순위 기록(전투력 기준)
   const byPow = [...(rankState.list || []).filter((p) => p.id !== S.playerId), ...NPC_VILLAGES, myEntry()].sort((a, b) => b.power - a.power);
   const r = byPow.findIndex((p) => p.me) + 1;
   if (r > 0 && (!S.stats.bestRank || r < S.stats.bestRank)) { S.stats.bestRank = r; checkAch(); }
@@ -299,7 +443,7 @@ function renderGuest() {
     <div class="card form">
       <button class="btn wide" data-act="toggle-mute">${S.muted ? '소리 켜기' : '소리 끄기'}</button>
       <button class="btn danger wide" data-act="reset">처음부터 다시 하기</button>
-      <p class="muted small center">설원의 세계수 v1.0.0 · 진행 상황은 이 기기에 자동 저장돼요</p>
+      <p class="muted small center">설원의 세계수 v1.1.0 · 진행 상황은 이 기기에 자동 저장돼요</p>
     </div>
   </div>`;
 }
@@ -345,7 +489,10 @@ function syncBody() {
     snapshot: {
       ...G.snapshot(S),
       res: Object.fromEntries(Object.entries(S.res).map(([k, v]) => [k, Math.floor(v)])),
-      workers: S.workers, stats: S.stats, titlePoints: S.titlePoints, achievementsAt: S.achievements, nextBlizzardIn: Math.max(0, S.nextBlizzardAt - Date.now()),
+      workers: S.workers, stats: S.stats, titlePoints: S.titlePoints,
+      achievementsAt: S.achievements, relicsAt: S.relics,
+      unlockedCosmetics: S.unlockedCosmetics, checkin: S.checkin,
+      nextBlizzardIn: Math.max(0, S.nextBlizzardAt - Date.now()),
     },
   };
 }
@@ -395,7 +542,7 @@ async function openVisit(id) {
     if (npc) visitData = { id, npc: true, v: npc, comments: npcLocalComments(id), online: false };
     else visitData = { id, error: e.status === 404 ? '마을을 찾을 수 없어요.' : e.message };
   }
-  if (visitData.v && !visitRenderer) visitRenderer = new VillageRenderer($('#visit-canvas'));
+  if (visitData.v) visitRenderer = new VillageRenderer($('#visit-canvas'));
   renderVisit();
 }
 function closeVisit() { $('#visit').classList.add('hidden'); visitData = null; sfx.click(); }
@@ -435,6 +582,7 @@ async function sendHeart() {
   const done = (reward) => {
     S.heartLog = { [day]: [...(S.heartLog[day] || []), id] };
     S.res.essence += reward; S.stats.heartsSent++;
+    G.ensureDaily(S); S.daily.social++;
     visitData.v.hearts++;
     sfx.heart(); toast(`온기를 보냈어요! 태양 정수 +${reward}`, 'good');
     checkAch(); G.save(S); renderVisit();
@@ -462,6 +610,7 @@ async function postComment() {
   if (S.commentLog.count >= 20) return toast('오늘은 방명록을 20개까지 남길 수 있어요.');
   const done = (c) => {
     S.commentLog.count++; S.commentLog.lastAt = Date.now(); S.stats.comments++;
+    G.ensureDaily(S); S.daily.social++;
     visitData.comments.unshift(c); input.value = '';
     sfx.comment(); toast('방명록을 남겼어요!', 'good');
     checkAch(); G.save(S); renderVisit();
@@ -496,7 +645,8 @@ function feed() {
   sfx.levelUp();
   const r = renderer;
   r.addFloater(`세계수 Lv.${S.tree}!`, r.w / 2, r.h * 0.4, '#ffd45c');
-  modal(`세계수 Lv.${S.tree} · ${TREE_NAMES[S.tree]}`, `<p>세계수가 한층 더 자랐어요! 가지가 뻗고 빛이 더 밝아졌습니다.</p><ul class="factors"><li class="ok">마을 온기 +3°C</li><li class="ok">시설 최대 레벨 Lv.${facMaxLevel(S.tree)}</li>${S.tree === 7 ? '<li class="ok">세계수에 꽃이 피기 시작했어요</li>' : ''}</ul>`);
+  r.sayRandom('세계수가 커졌어!');
+  modal(`세계수 Lv.${S.tree} · ${TREE_NAMES[S.tree]}`, `<p>세계수가 한층 더 자랐어요! 가지가 뻗고 빛이 더 밝아졌습니다.</p><ul class="factors"><li class="ok">마을 온기 +3°C</li><li class="ok">시설 최대 레벨 Lv.${facMaxLevel(S.tree)}</li>${S.tree === 2 ? '<li class="ok">귀여운 눈여우가 마을에 찾아왔어요!</li>' : ''}${S.tree === 5 ? '<li class="ok">아기 북극곰이 마을에 놀러 왔어요!</li>' : ''}${S.tree === 7 ? '<li class="ok">세계수에 꽃이 피기 시작했어요</li>' : ''}</ul>`);
   checkAch(); G.save(S); markDirty(); renderVillagePanel();
 }
 function upgrade(id) {
@@ -527,8 +677,40 @@ function boost() {
   rt.boostUntil = Math.max(rt.boostUntil, Date.now()) + G.BOOST_SEC * 1000;
   if (rt.boostUntil - Date.now() > 30000) rt.boostUntil = Date.now() + 30000;
   sfx.fire();
-  if (renderer) renderer.addFloater(`+${G.BOOST_HEAT}°C`, renderer.w * 0.5, renderer.h * 0.85, '#ffb07a');
+  if (renderer) { renderer.addFloater(`+${G.BOOST_HEAT}°C`, renderer.w * 0.5, renderer.h * 0.85, '#ffb07a'); renderer.sayRandom('아~ 따뜻하다!'); }
   updateLive();
+}
+function doCheckinAction() {
+  const item = G.doCheckin(S);
+  if (!item) return toast('오늘은 이미 출석 보상을 받았어요.');
+  sfx.success();
+  toast(`${item.day}일차 출석 선물 수령! (${item.label})`, 'good');
+  checkAch(); G.save(S); renderTab();
+}
+function startExpAction(id) {
+  const r = G.startExpedition(S, id);
+  if (r === 'busy') return toast('이미 탐험대가 출발해 있어요.');
+  if (r === 'tree') return toast('세계수 레벨이 더 필요해요.');
+  if (r === 'cost') { sfx.error(); return toast('탐험 보급품이 부족해요.', 'bad'); }
+  sfx.upgrade();
+  toast('설원 탐험대가 출발했어요!', 'good');
+  if (renderer) renderer.sayRandom('잘 다녀와!');
+  G.save(S); renderTab();
+}
+function claimExpAction() {
+  const res = G.claimExpedition(S);
+  if (!res) return;
+  sfx.levelUp();
+  const relicHtml = res.newRelic ? `<div class="note"><b>새 고대 유물 발견!</b> ${RELICS[res.newRelic].name} — ${RELICS[res.newRelic].desc}</div>` : '';
+  modal(`${res.ex.name} 탐험 귀환!`, `<p>탐험대가 무사히 보물을 들고 돌아왔어요.</p><div class="cost-row">${gainHtml(res.gained)} ${icon('medal', 14)}+5P</div>${relicHtml}`);
+  checkAch(); G.save(S); markDirty(); renderTab();
+}
+function claimDailyAction(qid) {
+  const q = G.claimDailyQuest(S, qid);
+  if (!q) return;
+  sfx.success();
+  toast(`일일 퀘스트 「${q.name}」 보상 수령!`, 'good');
+  checkAch(); G.save(S); renderTab();
 }
 
 // ---------- 눈보라 ----------
@@ -567,10 +749,16 @@ function loop(now) {
   if (S) {
     G.tick(S, dt, rt, tnow);
     S.lastTick = tnow;
-    // 눈보라 스케줄
     if (!rt.blizzard) {
       if (!rt.warned && tnow >= S.nextBlizzardAt - G.BLIZZARD_WARN * 1000) { rt.warned = true; sfx.warn(); toast('곧 눈보라가 몰려와요! 장작을 준비하세요.', 'bad'); }
       if (tnow >= S.nextBlizzardAt) startBlizzard();
+      // 방문객 랜덤 이벤트 등장
+      if (!rt.visitor && tnow >= (S.nextVisitorAt || 0)) {
+        rt.visitor = VISITOR_EVENTS[Math.floor(Math.random() * VISITOR_EVENTS.length)];
+        sfx.comment();
+        toast(`${rt.visitor.who}이(가) 마을에 찾아왔어요!`, 'good');
+        if (tab === 'village') renderVillagePanel();
+      }
     } else {
       rt.totalSec += dt;
       if (S.temp >= G.BLIZZARD_SAFE_TEMP) rt.safeSec += dt;
@@ -579,15 +767,15 @@ function loop(now) {
     }
     while (rt.events.length) {
       const e = rt.events.shift();
-      if (e.type === 'resident') toast('새 주민이 마을에 찾아왔어요!', 'good');
+      if (e.type === 'resident') { toast('새 주민이 마을에 찾아왔어요!', 'good'); if (renderer) renderer.sayRandom('새 이웃이다!'); }
       if (e.type === 'leave') toast('추위와 배고픔에 주민 한 명이 떠났어요…', 'bad');
       checkAch();
     }
-    const vis = { tree: S.tree, fac: S.fac, temp: S.temp, furnacePower: rt.woodOk ? S.furnacePower : 0, blizzard: rt.blizzard };
+    const vis = { tree: S.tree, fac: S.fac, temp: S.temp, residents: S.residents, style: S.style, furnacePower: rt.woodOk ? S.furnacePower : 0, blizzard: rt.blizzard };
     if (tab === 'village' && !visitData) renderer.draw(vis, now / 1000, dt);
     if (visitData && visitData.v && visitRenderer) {
       const v = visitData.v;
-      visitRenderer.draw({ tree: v.tree, fac: v.fac, temp: v.temp, furnacePower: v.furnacePower ?? 2, blizzard: false }, now / 1000, dt);
+      visitRenderer.draw({ tree: v.tree, fac: v.fac, temp: v.temp, residents: v.residents || 6, style: v.style || { sky: 'aurora', light: 'gold', decor: [] }, furnacePower: v.furnacePower ?? 2, blizzard: false }, now / 1000, dt);
     }
     liveAcc += dt; saveAcc += dt;
     if (liveAcc > 0.33) { liveAcc = 0; updateLive(); }
@@ -606,7 +794,6 @@ function bind() {
   $('#btn-save').onclick = () => doSync(true);
   document.addEventListener('pointerdown', unlock, { once: false, passive: true });
 
-  // 캔버스 탭 채집
   const cv = $('#scene');
   cv.addEventListener('pointerdown', (e) => {
     const r = cv.getBoundingClientRect();
@@ -625,7 +812,6 @@ function bind() {
     if (S.stats.taps % 50 === 0) checkAch();
   });
 
-  // 위임 클릭
   document.body.addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t || t.disabled) return;
@@ -635,10 +821,17 @@ function bind() {
     if (t.dataset.sort) { sfx.click(); rankSort = t.dataset.sort; renderRank(); return loadRankings(); }
     if (t.dataset.visit) return openVisit(t.dataset.visit);
     if (t.dataset.del) return deleteComment(t.dataset.del);
+    if (t.dataset.exp) return startExpAction(t.dataset.exp);
+    if (t.dataset.dq) return claimDailyAction(t.dataset.dq);
     const act = t.dataset.act;
     if (!act) return;
     ({
       feed, boost,
+      checkin: doCheckinAction,
+      'exp-claim': claimExpAction,
+      'open-cosmetics': () => { sfx.click(); openCosmetics(); },
+      'open-visitor': () => { sfx.click(); openVisitorModal(); },
+      'go-exp': () => { sfx.click(); switchTab('people'); setTimeout(() => $('#sec-exp')?.scrollIntoView({ behavior: 'smooth' }), 60); },
       'rank-refresh': () => { sfx.click(); loadRankings(true); },
       'gb-refresh': () => { sfx.click(); loadMyGuestbook(); },
       'save-settings': saveSettings,
@@ -714,10 +907,13 @@ async function restoreState(code) {
     tree: snap.tree || 1, fac: { ...ns.fac, ...(snap.fac || {}) }, workers: { ...ns.workers, ...(snap.workers || {}) },
     res: { ...ns.res, ...(snap.res || {}) }, residents: snap.residents || ns.residents, furnacePower: snap.furnacePower ?? 2,
     sat: snap.sat ?? 60, stats: { ...ns.stats, ...(snap.stats || {}), heartsReceived: d.hearts || 0 }, titlePoints: snap.titlePoints || 0,
-    achievements: snap.achievementsAt || {}, registered: true, lastSyncAt: Date.now(),
+    achievements: snap.achievementsAt || {}, relics: snap.relicsAt || {},
+    style: snap.style || ns.style, unlockedCosmetics: snap.unlockedCosmetics || ns.unlockedCosmetics,
+    checkin: snap.checkin || ns.checkin,
+    registered: true, lastSyncAt: Date.now(),
   });
   G.fixWorkers(ns);
-  return ns;
+  return G.migrate(ns);
 }
 async function restoreFromCode() {
   const code = $('#restore-code').value;
@@ -764,7 +960,7 @@ function showOnboard() {
     S = G.newState(nick, vn);
     G.save(S); o.classList.add('hidden'); sfx.levelUp();
     start(false);
-    modal('마을에 오신 것을 환영해요!', `<ul class="factors"><li>세계수와 건물을 <b>톡</b> 누르면 자원을 직접 채집해요.</li><li>시설은 자동으로 생산해요. 자리를 비워도 최대 8시간치가 쌓여요.</li><li>자원이 모이면 <b>세계수에 바치기</b>로 나무를 키우세요.</li><li>약 3분 뒤 첫 <b>눈보라</b>가 와요. 장작을 모아 두세요!</li><li>설정 탭의 <b>동기화 코드</b>로 다른 기기에서도 이어할 수 있어요.</li></ul>`, [{ label: '시작하기' }]);
+    modal('마을에 오신 것을 환영해요!', `<ul class="factors"><li>세계수와 건물을 <b>톡</b> 누르면 자원을 직접 채집해요.</li><li>시설은 자동으로 생산해요. 자리를 비워도 최대 8시간치가 쌓여요.</li><li><b>설원 탐험대</b>로 고대 유물을 찾고, <b>마을 꾸미기</b>로 나만의 설원을 만들어 보세요.</li><li>약 3분 뒤 첫 <b>눈보라</b>가 와요. 장작을 모아 두세요!</li></ul>`, [{ label: '시작하기' }]);
   };
   $('#ob-restore').onclick = async () => {
     try { S = await restoreState($('#ob-code').value); G.save(S); o.classList.add('hidden'); start(false); toast('마을을 불러왔어요!', 'good'); }
@@ -781,7 +977,6 @@ function start(showOffline = true) {
   if (showOffline && sec > 120) offlineModal(sec, gained);
   checkAch();
   if (!started) { started = true; requestAnimationFrame(loop); }
-  // 세션 시작 시 1회만: 받은 하트·선물·새 방명록 확인 (5분 이내 동기화했다면 생략)
   if (S.registered && Date.now() - S.lastSyncAt > 5 * 60000) doSync(false);
 }
 
