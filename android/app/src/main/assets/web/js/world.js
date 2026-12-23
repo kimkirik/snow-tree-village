@@ -42,6 +42,7 @@ export class SnowWorld {
     this.w = 0; this.h = 0; this.dpr = 1;
 
     this.sprites = {};
+    this.spriteCache = {};
     this.preloadSprites();
     this.rebuildCaches();
 
@@ -93,13 +94,33 @@ export class SnowWorld {
     for (const name of SPRITE_NAMES) {
       const img = new Image();
       img.decoding = 'async';
-      img.onload = () => { this.sprites[name] = img; };
+      img.onload = () => { this.sprites[name] = img; delete this.spriteCache[name]; };
       img.onerror = () => { this.sprites[name] = null; };
       img.src = `./sprites/${name}.png`;
     }
   }
 
+  // 표시 크기의 2~3배 픽셀 크기로 미리 고품질 리샘플한 오프스크린 캐시 반환
+  getScaledSprite(name, drawW, drawH) {
+    const img = this.getSprite(name);
+    if (!img) return null;
+    const mult = Math.min(3, Math.max(2, this.dpr || 2));
+    const tw = Math.min(img.naturalWidth, Math.max(16, Math.round(drawW * mult)));
+    const th = Math.min(img.naturalHeight, Math.max(16, Math.round(drawH * mult)));
+    const key = `${name}:${tw}x${th}`;
+    if (this.spriteCache[key]) return this.spriteCache[key];
+    const c = document.createElement('canvas');
+    c.width = tw; c.height = th;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, tw, th);
+    this.spriteCache[key] = c;
+    return c;
+  }
+
   rebuildCaches() {
+    this.spriteCache = {};
     this.snowPatterns = {};
     this.pineSprites = bakePineSprites();
     this.oreSprite = bakeOreSprite();
@@ -225,9 +246,10 @@ export class SnowWorld {
 
   resize() {
     const r = this.c.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const w = Math.max(10, Math.round(r.width)), h = Math.max(10, Math.round(r.height));
     if (w !== this.w || h !== this.h || dpr !== this.dpr) {
+      if (dpr !== this.dpr) this.spriteCache = {};
       this.w = w; this.h = h; this.dpr = dpr;
       this.c.width = w * dpr; this.c.height = h * dpr;
       const cfg = [
@@ -786,6 +808,8 @@ export class SnowWorld {
     const atm = this.getTimeAtmosphere();
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     this.labels = [];
 
     const sx = (Math.random() - 0.5) * this.cam.shake;
@@ -1133,9 +1157,10 @@ export class SnowWorld {
     if (sp) {
       const h = 235 * scale;
       const w = h * (sp.naturalWidth / sp.naturalHeight);
+      const cached = this.getScaledSprite('worldtree', w, h) || sp;
       ctx.save();
       ctx.translate(sway * 0.4, 8);
-      ctx.drawImage(sp, -w / 2, -h + 14 * scale, w, h);
+      ctx.drawImage(cached, -w / 2, -h + 14 * scale, w, h);
       // 신목 후광 & 꽃가루
       if (lv >= 9) {
         ctx.strokeStyle = `rgba(255, 240, 170, ${0.5 + 0.25 * Math.sin(t * 2.5)})`;
@@ -1187,9 +1212,10 @@ export class SnowWorld {
     if (sp) {
       const w = z.id === 'furnace' ? 175 : 150;
       const h = w * (sp.naturalHeight / sp.naturalWidth);
+      const cached = this.getScaledSprite(`bld_${z.id}`, w, h) || sp;
       ctx.save();
       ctx.translate(z.x, z.y + 12);
-      ctx.drawImage(sp, -w / 2, -h, w, h);
+      ctx.drawImage(cached, -w / 2, -h, w, h);
       ctx.restore();
       this.queueLabel(z.x, z.y - h + 6, `${z.name} Lv.${lv}`, '', z.id === 'furnace' ? 3 : 2, '#fff2c2');
       return;
@@ -1229,7 +1255,8 @@ export class SnowWorld {
     if (spImg) {
       const h = 145;
       const w = h * (spImg.naturalWidth / spImg.naturalHeight);
-      ctx.drawImage(spImg, -w / 2, -h + 8, w, h);
+      const cached = this.getScaledSprite('pine', w, h) || spImg;
+      ctx.drawImage(cached, -w / 2, -h + 8, w, h);
     } else {
       const sp = this.pineSprites[tr.variant];
       ctx.drawImage(sp.canvas, -sp.ax, -sp.ay);
@@ -1284,10 +1311,11 @@ export class SnowWorld {
     if (sp) {
       const h = 86;
       const w = h * (sp.naturalWidth / sp.naturalHeight);
+      const cached = this.getScaledSprite(spName, w, h) || sp;
       ctx.translate(0, -hop);
       ctx.rotate(p.tilt * 0.65);
       ctx.scale(p.dir * sqX, sqY);
-      ctx.drawImage(sp, -w / 2, -h + 4, w, h);
+      ctx.drawImage(cached, -w / 2, -h + 4, w, h);
       ctx.restore();
       return;
     }
@@ -1310,7 +1338,8 @@ export class SnowWorld {
     this.drawShadow(ctx, an.x, an.y + 3, dw * 0.34, 9, atm);
     ctx.save(); ctx.translate(an.x + sh, an.y - hop); ctx.scale(an.dir, 1);
     if (sp) {
-      ctx.drawImage(sp, -dw / 2, -dh + 6, dw, dh);
+      const cached = this.getScaledSprite(`animal_${an.kind}`, dw, dh) || sp;
+      ctx.drawImage(cached, -dw / 2, -dh + 6, dw, dh);
     } else if (an.kind === 'boar') {
       ctx.fillStyle = '#6e4c3b'; ctx.beginPath(); ctx.ellipse(0, -10, 15, 10.5, 0, 0, 6.29); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(12, -8); ctx.lineTo(19, -13); ctx.lineTo(14, -4); ctx.fill();

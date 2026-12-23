@@ -63,9 +63,9 @@ input, textarea, select, code { user-select: text; font-family: inherit; }
 .fab.sm { width: 32px; height: 32px; border-radius: 9px; font-size: 14px; font-weight: 800; }
 .fab:active { transform: scale(0.9); }
 
-/* 상단 배너 (눈보라 / 방문) */
+/* 상단 배너 (눈보라 / 방문) — 상단 상태표시줄과 겹치지 않도록 하향 */
 .top-banner {
-  position: absolute; top: calc(92px + var(--safe-top)); left: 50%; transform: translateX(-50%);
+  position: absolute; top: calc(152px + var(--safe-top)); left: 50%; transform: translateX(-50%);
   z-index: 11; padding: 6px 14px; border-radius: 999px;
   background: rgba(190, 42, 52, 0.9); border: 1px solid rgba(255,210,210,0.5);
   color: #fff; font-size: 12px; font-weight: 800; white-space: nowrap;
@@ -255,11 +255,12 @@ input, textarea, select {
 .modal-btns .btn { flex: 1; }
 
 #toast {
-  position: absolute; left: 50%; top: calc(130px + var(--safe-top)); transform: translate(-50%, -10px);
-  z-index: 60; padding: 8px 14px; border-radius: 999px;
-  background: rgba(14,22,52,0.95); border: 1px solid var(--border);
+  position: absolute; left: 50%; bottom: calc(76px + var(--safe-bot)); transform: translate(-50%, 10px);
+  z-index: 60; padding: 9px 16px; border-radius: 999px;
+  background: rgba(14,22,52,0.95); border: 1px solid var(--border); backdrop-filter: blur(8px);
   color: #fff; font-size: 12px; font-weight: 700; opacity: 0; pointer-events: none;
-  transition: opacity 0.2s, transform 0.2s; white-space: nowrap; max-width: 90%; overflow: hidden; text-overflow: ellipsis;
+  transition: opacity 0.2s, transform 0.2s; white-space: nowrap; max-width: 92%; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.42);
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #toast.good { border-color: rgba(99,223,152,0.65); color: #cbffe1; }
