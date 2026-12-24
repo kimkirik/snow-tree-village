@@ -63,7 +63,10 @@ export class SnowWorld {
     };
 
     this.keys = {};
-    this.joy = { active: false, id: null, ox: 0, oy: 0, cx: 0, cy: 0, dx: 0, dy: 0 };
+    this.joy = { active: false, id: null, ox: 0, oy: 0, cx: 0, cy: 0, dx: 0, dy: 0, moved: false };
+    this.moveTarget = null;
+    this.pineGuideUntil = 0;
+    this.fullBagToastAt = 0;
 
     this.trees = [];
     this.animals = [];
@@ -209,9 +212,9 @@ export class SnowWorld {
 
     this.shells = [];
     for (let i = 0; i < 10; i++) {
-      const sx = -480 + i * 105 + (i % 2 ? 18 : -12);
-      if (Math.abs(sx) < 155) continue;
-      this.shells.push({ x: sx, y: SEA_Y - 12 + (i % 3) * 11, alive: true, respawn: 0, kind: i % 2 ? 'clam' : 'crab' });
+      const sx = -450 + i * 100 + (i % 2 ? 15 : -10);
+      if (Math.abs(sx) < 140 && Math.abs(sx) > 65) continue;
+      this.shells.push({ x: sx, y: SEA_Y - 10 + (i % 3) * 9, alive: true, respawn: 0, kind: i % 2 ? 'clam' : 'crab' });
     }
   }
 
@@ -221,18 +224,30 @@ export class SnowWorld {
     this.c.addEventListener('pointerdown', (e) => {
       if (this.joy.active) return;
       this.c.setPointerCapture(e.pointerId);
-      this.joy = { active: true, id: e.pointerId, ox: e.clientX, oy: e.clientY, cx: e.clientX, cy: e.clientY, dx: 0, dy: 0 };
+      this.joy = { active: true, id: e.pointerId, ox: e.clientX, oy: e.clientY, cx: e.clientX, cy: e.clientY, dx: 0, dy: 0, moved: false };
     });
     this.c.addEventListener('pointermove', (e) => {
       if (!this.joy.active || e.pointerId !== this.joy.id) return;
       const dx = e.clientX - this.joy.ox, dy = e.clientY - this.joy.oy;
       const len = Math.hypot(dx, dy), maxR = 54, cl = Math.min(len, maxR);
+      if (len > 10) { this.joy.moved = true; this.moveTarget = null; }
       const nx = len > 4 ? dx / len : 0, ny = len > 4 ? dy / len : 0;
       this.joy.cx = this.joy.ox + nx * cl; this.joy.cy = this.joy.oy + ny * cl;
       this.joy.dx = len > 8 ? nx * (cl / maxR) : 0; this.joy.dy = len > 8 ? ny * (cl / maxR) : 0;
     });
     const endJoy = (e) => {
-      if (this.joy.active && e.pointerId === this.joy.id) { this.joy.active = false; this.joy.dx = 0; this.joy.dy = 0; }
+      if (this.joy.active && e.pointerId === this.joy.id) {
+        if (!this.joy.moved) {
+          const rect = this.c.getBoundingClientRect();
+          const wx = this.cam.x + (e.clientX - rect.left - rect.width / 2);
+          const wy = this.cam.y + (e.clientY - rect.top - rect.height / 2);
+          this.moveTarget = {
+            x: Math.max(-MAP_W + 24, Math.min(MAP_W - 24, wx)),
+            y: Math.max(-MAP_H + 24, Math.min(SEA_Y + 34, wy)),
+          };
+        }
+        this.joy.active = false; this.joy.dx = 0; this.joy.dy = 0;
+      }
     };
     this.c.addEventListener('pointerup', endJoy);
     this.c.addEventListener('pointercancel', endJoy);
@@ -348,6 +363,14 @@ export class SnowWorld {
     if (this.keys.KeyS || this.keys.ArrowDown) iy += 1;
     if (this.keys.KeyA || this.keys.ArrowLeft) ix -= 1;
     if (this.keys.KeyD || this.keys.ArrowRight) ix += 1;
+    if (Math.hypot(ix, iy) > 0.05) {
+      this.moveTarget = null;
+    } else if (this.moveTarget && !isVisit) {
+      const dx = this.moveTarget.x - p.x, dy = this.moveTarget.y - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 14) this.moveTarget = null;
+      else { ix = dx / d; iy = dy / d; }
+    }
     const ilen = Math.hypot(ix, iy);
     if (ilen > 1) { ix /= ilen; iy /= ilen; }
 
@@ -603,6 +626,21 @@ export class SnowWorld {
     }
   }
 
+  highlightNearestPine(sec = 5) {
+    this.pineGuideUntil = performance.now() + sec * 1000;
+  }
+
+  nearestPine() {
+    const p = this.player;
+    let best = null, bd = 99999;
+    for (const tr of this.trees) {
+      if (tr.dead) continue;
+      const d = Math.hypot(tr.x - p.x, tr.y - p.y);
+      if (d < bd) { bd = d; best = tr; }
+    }
+    return best;
+  }
+
   handleDrops(S, dt) {
     const p = this.player, cap = this.bagCap(S);
     for (let i = this.drops.length - 1; i >= 0; i--) {
@@ -614,14 +652,21 @@ export class SnowWorld {
         if (d.z <= 0) { d.z = 0; d.vz = 0; }
       }
       const dist = Math.hypot(p.x - d.x, p.y - d.y);
-      if (d.age > 0.16 && dist < 88 && (d.type === 'essence' || p.bag.length < cap)) d.magnet = true;
+      const canCarry = d.type === 'essence' || p.bag.length < cap;
+      if (!canCarry && d.age > 0.25 && dist < 44 && performance.now() - this.fullBagToastAt > 3000) {
+        this.fullBagToastAt = performance.now();
+        this.hooks.onToast('등짐이 가득 찼어요! 교역소나 세계수에 내려놓으세요.', 'bad');
+      }
+      if (d.age > 0.16 && dist < 88 && canCarry) d.magnet = true;
+      else if (!canCarry) d.magnet = false;
       if (d.magnet) {
         const dx = p.x - d.x, dy = p.y - d.y, len = Math.max(1, Math.hypot(dx, dy));
         d.x += (dx / len) * 400 * dt; d.y += (dy / len) * 400 * dt;
         if (len < 16) {
+          if (d.type !== 'essence' && p.bag.length >= cap) { d.magnet = false; continue; }
           sfx.pop();
           if (d.type === 'essence') { S.res.essence += 1; this.addFloater(p.x, p.y - 54, '+1 태양 정수', '#ffe066'); }
-          else { p.bag.push(d.type); S.res[d.type] = (S.res[d.type] || 0) + 1; }
+          else { p.bag.push(d.type); S.res[d.type] = (S.res[d.type] || 0) + 1; S.bag = [...p.bag]; }
           this.drops.splice(i, 1); this.hooks.onHUD();
         }
       }
@@ -639,6 +684,7 @@ export class SnowWorld {
       const idx = p.bag.findIndex((t) => ['wood', 'meat', 'crop', 'fish', 'shell', 'ore'].includes(t));
       if (idx >= 0) {
         const item = p.bag.splice(idx, 1)[0];
+        S.bag = [...p.bag];
         if (S.res[item] > 0) S.res[item]--;
         const lv = S.fac.market || 0;
         const baseP = { wood: 5, crop: 8, meat: 10, ore: 12, fish: 14, shell: 16 }[item] || 5;
@@ -661,6 +707,7 @@ export class SnowWorld {
         const step = Math.min(Math.max(1, Math.ceil(cost[needKey] / 12)), cost[needKey] - (S.treeProg[needKey] || 0), Math.floor(S.res[needKey]));
         S.res[needKey] -= step;
         for (let c = 0; c < step; c++) { const bi = p.bag.indexOf(needKey); if (bi >= 0) p.bag.splice(bi, 1); }
+        S.bag = [...p.bag];
         S.treeProg[needKey] = (S.treeProg[needKey] || 0) + step;
         this.zoneDepositAcc = 0.09; sfx.throwItem();
         this.spawnFlying(p.x, p.y - 36, 0, -45, needKey, () => {
@@ -693,6 +740,7 @@ export class SnowWorld {
           const step = Math.min(Math.max(1, Math.ceil(cost[needKey] / 10)), cost[needKey] - (prog[needKey] || 0), Math.floor(S.res[needKey]));
           S.res[needKey] -= step;
           for (let c = 0; c < step; c++) { const bi = p.bag.indexOf(needKey); if (bi >= 0) p.bag.splice(bi, 1); }
+          S.bag = [...p.bag];
           prog[needKey] = (prog[needKey] || 0) + step;
           this.zoneDepositAcc = 0.09; sfx.throwItem();
           this.spawnFlying(p.x, p.y - 36, z.x, z.y - 26, needKey, () => {
@@ -785,7 +833,7 @@ export class SnowWorld {
         const dx = 0 - w.x, dy = 80 - w.y, d = Math.hypot(dx, dy);
         if (d < 36) {
           S.res[w.carry] = (S.res[w.carry] || 0) + 2;
-          this.addFloater(w.x, w.y - 26, '+2', w.carry === 'meat' ? '#ff8a7a' : '#e5a35c');
+          this.addFloater(w.x, w.y - 26, `+2 (주민 채집)`, w.carry === 'meat' ? '#ff8a7a' : '#e5a35c');
           w.carry = null; w.state = 'seek'; this.hooks.onHUD();
         } else {
           w.x += (dx / d) * 118 * dt; w.y += (dy / d) * 118 * dt; w.dir = dx >= 0 ? 1 : -1; w.walk += dt * 10;
@@ -837,6 +885,13 @@ export class SnowWorld {
     }
 
     if (!visit && !demo) this.drawPads(ctx, S, t);
+    if (this.moveTarget && !visit && !demo) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(130, 225, 255, 0.75)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(this.moveTarget.x, this.moveTarget.y, 16, 10, 0, 0, 6.29); ctx.stroke();
+      ctx.restore();
+    }
+    if (!visit && !demo) this.drawGuideMarker(ctx, t);
     for (const d of this.drops) this.drawItemIcon(ctx, d.x, d.y - d.z, d.type, 1.0);
 
     const drawList = [];
@@ -974,10 +1029,36 @@ export class SnowWorld {
       ctx.fillStyle = 'rgba(255,222,135,0.88)';
       ctx.beginPath(); ctx.arc(this.joy.cx, this.joy.cy, 22, 0, 6.29); ctx.fill();
       ctx.restore();
-    } else if (!visit && !demo && (S.stats?.treesChopped || 0) < 2) {
+    } else if (!visit && !demo && S.tutDone && (S.stats?.treesChopped || 0) < 3) {
       this.drawTutorialPill(ctx, W, H);
     }
     void rt;
+  }
+
+  drawGuideMarker(ctx, t) {
+    let tgt = this.hooks.getGuideTarget ? this.hooks.getGuideTarget() : null;
+    if (!tgt && performance.now() < this.pineGuideUntil) {
+      const np = this.nearestPine();
+      if (np) tgt = { x: np.x, y: np.y, r: 34 };
+    }
+    if (!tgt) return;
+    if (tgt.kind === 'pine') {
+      const np = this.nearestPine();
+      if (!np) return;
+      tgt = { x: np.x, y: np.y, r: 34 };
+    }
+    const pulse = 1 + 0.14 * Math.sin(t * 6);
+    const bob = Math.sin(t * 6) * 6;
+    ctx.save();
+    ctx.strokeStyle = '#ffd84d'; ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.ellipse(tgt.x, tgt.y + 4, (tgt.r || 32) * pulse, (tgt.r || 32) * 0.65 * pulse, 0, 0, 6.29); ctx.stroke();
+    const ay = tgt.y - 44 + bob;
+    ctx.fillStyle = '#ffd84d'; ctx.strokeStyle = '#281304'; ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(tgt.x, ay + 16); ctx.lineTo(tgt.x - 11, ay); ctx.lineTo(tgt.x - 4, ay);
+    ctx.lineTo(tgt.x - 4, ay - 14); ctx.lineTo(tgt.x + 4, ay - 14); ctx.lineTo(tgt.x + 4, ay); ctx.lineTo(tgt.x + 11, ay);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
   }
 
   drawTutorialPill(ctx, W, H) {
@@ -1000,7 +1081,7 @@ export class SnowWorld {
     }
     const lineH = 18;
     const boxH = lines.length * lineH + 14;
-    const y0 = H - 72 - boxH;
+    const y0 = H - 134 - boxH;
     ctx.fillStyle = 'rgba(12, 20, 48, 0.82)';
     roundRect(ctx, W / 2 - boxW / 2, y0, boxW, boxH, 16);
     ctx.fill();

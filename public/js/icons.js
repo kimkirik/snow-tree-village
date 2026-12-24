@@ -37,6 +37,9 @@ const P = {
   crop: '<path d="M12 20V8" stroke="#6ea83e" stroke-width="2" stroke-linecap="round"/><ellipse cx="9" cy="9" rx="2.6" ry="4" fill="#a8e05f" transform="rotate(-25 9 9)"/><ellipse cx="15" cy="9" rx="2.6" ry="4" fill="#92d44c" transform="rotate(25 15 9)"/><circle cx="12" cy="6" r="2.2" fill="#ffd859"/>',
   fish: '<path d="M4 12c3-4.5 9-5 13-1l3-3v8l-3-3c-4 4-10 3.5-13-1z" fill="#68c4ff"/><circle cx="8" cy="11" r="1.2" fill="#102040"/>',
   shell: '<path d="M4 15c0-5 3.5-9 8-9s8 4 8 9l-3 3H7l-3-3z" fill="#f5b5d8"/><path d="M12 6v12M8 7.5l2 10.5M16 7.5l-2 10.5" stroke="#d47aa8" stroke-width="1.2"/>',
+  help: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .8c0 1.7-2.5 2.1-2.5 3.7" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.2" fill="currentColor"/>',
+  pause: '<rect x="6.5" y="5.5" width="3.8" height="13" rx="1.2" fill="currentColor"/><rect x="13.7" y="5.5" width="3.8" height="13" rx="1.2" fill="currentColor"/>',
+  play: '<polygon points="7,5 19,12 7,19" fill="currentColor"/>',
 };
 export function icon(name, size = 18, cls = '') {
   return `<svg class="ic ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ''}</svg>`;

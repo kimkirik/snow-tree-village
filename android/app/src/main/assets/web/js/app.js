@@ -1,5 +1,5 @@
-// 설원의 세계수 v2.0 — 풀스크린 2.5D 액션 생존·농사·바닷일·무역·소셜 메인 컨트롤러
-import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, ZONES, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, upgCost, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
+// 설원의 세계수 — 메인 컨트롤러 (퀘스트 대화창 · 도움말 · 일시정지 · 등짐 유지 · 눈보라 결과)
+import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, ZONES, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, upgCost, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
 import { SnowWorld } from './world.js';
 import { sfx, setMuted, unlock, startWind, stopWind, startBgm, pauseBgm } from './audio.js';
 import { icon } from './icons.js';
@@ -16,7 +16,21 @@ let rankSort = 'power';
 let rankState = { loading: false, list: null, offline: false };
 let myGuestbook = null;
 let dirty = false, syncTimer = null, syncing = false;
-const rt = { blizzard: false, blizzardEnd: 0, warned: false, safeSec: 0, totalSec: 0, boostUntil: 0 };
+let paused = false;
+let codeRevealed = false;
+const rt = { blizzard: false, blizzardEnd: 0, warned: false, safeSec: 0, totalSec: 0, boostUntil: 0, boostedOnce: false, droppedOnce: false };
+
+// ---------- 8단계 촌장 퀘스트 안내 ----------
+const QUEST_STEPS = [
+  { id: 'welcome', text: '설원에 온 걸 환영해요! 세계수를 키우고 마을을 Lv.10까지 발전시키는 게 목표예요.', manual: true },
+  { id: 'move', text: '빈 땅을 눌러 표시된 곳까지 이동해 보세요.', target: { x: 85, y: 275, r: 28 }, reward: { gold: 10 }, rewardText: '+10G' },
+  { id: 'chop', text: '빛나는 소나무를 눌러 목재 3개를 모아 보세요. (등짐 0/12 → 3/12)', target: { kind: 'pine' }, reward: { gold: 15 }, rewardText: '+15G' },
+  { id: 'drop', text: '등짐이 차면 마을(교역소·세계수)로 돌아와 자원을 내려놓을 수 있어요.', target: { x: 200, y: 114, r: 34 }, manual: true },
+  { id: 'boost', text: '목재 1개로 장작을 넣어 화로를 데워 보세요. 눈보라 전에 온도를 올려야 해요.', hl: '#btn-boost', reward: { gold: 25 }, rewardText: '+25G' },
+  { id: 'resources', text: '고기(사냥)·작물(밭)·생선(낚시)·조개(해루질)를 모아 교역소에서 골드를 벌고, 업적·눈보라로 P와 태양 정수를 얻어요.', manual: true },
+  { id: 'upgrade', text: '강화에서 등짐을 넓혀 보세요! 퀘스트 보상 골드로 바로 강화할 수 있어요.', hl: '[data-sheet="upgrade"]', reward: { titlePoints: 10 }, rewardText: '+10P' },
+  { id: 'outro', text: '업적·랭킹·꾸미기(P로 해금)·방명록도 즐겨 보세요! 우상단 일시정지·도움말(?)·저장·소리 버튼을 언제든 누를 수 있어요.', manual: true },
+];
 
 function uuid() {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -36,13 +50,14 @@ function secretKey() {
 function newState(nickname, villageName) {
   const now = Date.now();
   return {
-    v: 2,
+    v: 3,
     playerId: uuid(),
     secret: secretKey(),
     nickname, villageName,
     intro: '직접 나무 베고 낚시하며 키우는 설원 마을이에요!',
     title: '',
     res: { wood: 15, meat: 6, crop: 4, fish: 0, shell: 0, gold: 40, ore: 0, essence: 2 },
+    bag: [],
     tree: 1,
     treeProg: {},
     fac: { furnace: 1, market: 1, lumber: 0, kitchen: 0, housing: 1, mine: 0 },
@@ -51,11 +66,14 @@ function newState(nickname, villageName) {
     temp: 4,
     sat: 75,
     titlePoints: 15,
+    tutStep: 0,
+    tutDone: false,
+    tutChopStart: 0,
     stats: { treesChopped: 0, hunted: 0, harvested: 0, seaCaught: 0, trades: 0, goldEarned: 0, blizzards: 0, heartsSent: 0, heartsReceived: 0, comments: 0, bestRank: 0 },
     achievements: {},
     style: { sky: 'aurora', light: 'gold', decor: [] },
     unlockedCosmetics: { sky: ['aurora'], light: ['gold'], decor: [] },
-    nextBlizzardAt: now + 210 * 1000,
+    nextBlizzardAt: now + 240 * 1000,
     lastTick: now,
     registered: false,
     lastSyncAt: 0,
@@ -80,6 +98,11 @@ function loadState() {
     s.fac = { ...base.fac, ...(old.fac || {}) };
     s.upg = { ...base.upg, ...(old.upg || {}) };
     s.stats = { ...base.stats, ...(old.stats || {}) };
+    s.bag = Array.isArray(old.bag) ? old.bag : [];
+    // 기존 저장 데이터에서는 튜토리얼이 다시 뜨지 않도록 보호
+    if (old.tutDone === undefined) {
+      s.tutDone = (s.tree > 1 || (s.stats.treesChopped || 0) > 0 || (s.stats.goldEarned || 0) > 0);
+    }
     s.style = { ...base.style, ...(old.style || {}), decor: Array.isArray(old.style?.decor) ? old.style.decor : [] };
     s.unlockedCosmetics = {
       sky: [...new Set(['aurora', ...(old.unlockedCosmetics?.sky || [])])],
@@ -91,6 +114,7 @@ function loadState() {
 }
 function saveState() {
   if (!S) return;
+  if (world) S.bag = [...world.player.bag];
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch {}
 }
 
@@ -102,7 +126,7 @@ let toastTimer = null;
 function toast(msg, type = '') {
   const t = $('#toast');
   t.textContent = msg; t.className = 'show ' + type;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.className = ''), 2400);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.className = ''), 2600);
 }
 function modal(title, html, buttons = [{ label: '확인' }]) {
   const m = $('#modal');
@@ -119,14 +143,105 @@ function modal(title, html, buttons = [{ label: '확인' }]) {
   });
 }
 
+// ---------- 퀘스트 대화창 & 상단 체크리스트 ----------
+let questDoneFlag = false;
+function renderQuestUI() {
+  if (!S) return;
+  $$('.hl').forEach((el) => el.classList.remove('hl'));
+  const dlg = $('#quest-dialog');
+  const trk = $('#quest-tracker');
+
+  if (S.tutDone || visitData) {
+    dlg.classList.add('hidden');
+    if (S && !visitData && S.tree < 10) {
+      const c = treeCost(S.tree);
+      const p = S.treeProg || {};
+      const remW = Math.max(0, (c.wood || 0) - (p.wood || 0));
+      const remM = Math.max(0, (c.meat || 0) - (p.meat || 0));
+      const remG = Math.max(0, (c.gold || 0) - (p.gold || 0));
+      trk.textContent = `목표 Lv.${S.tree + 1}: 목재 ${Math.min(remW, Math.floor(S.res.wood))}/${remW} · 고기 ${Math.min(remM, Math.floor(S.res.meat))}/${remM} · ${Math.min(remG, Math.floor(S.res.gold))}/${remG}G`;
+      trk.classList.remove('hidden');
+    } else {
+      trk.classList.add('hidden');
+    }
+    return;
+  }
+
+  trk.classList.add('hidden');
+  const step = QUEST_STEPS[S.tutStep] || QUEST_STEPS[0];
+  if (step.hl) $(step.hl)?.classList.add('hl');
+
+  const canNext = step.manual || questDoneFlag;
+  const isLast = S.tutStep >= QUEST_STEPS.length - 1;
+  dlg.innerHTML = `<div class="quest-card">
+    <div class="quest-head">
+      <span class="quest-speaker">촌장</span>
+      <span class="quest-step">${S.tutStep + 1} / ${QUEST_STEPS.length} ${questDoneFlag ? '✓ 완료!' : ''}</span>
+    </div>
+    <p class="quest-text">${esc(step.text)}</p>
+    ${step.rewardText ? `<div class="quest-reward">완료 보상: ${step.rewardText}</div>` : ''}
+    <div class="quest-btns">
+      <button class="btn sm" data-q="skip">건너뛰기</button>
+      <button class="btn primary sm" data-q="next" ${canNext ? '' : 'disabled'}>${isLast ? '완료' : '다음'}</button>
+    </div>
+  </div>`;
+  dlg.classList.remove('hidden');
+}
+
+function advanceQuest(auto = false) {
+  if (!S || S.tutDone) return;
+  const step = QUEST_STEPS[S.tutStep];
+  if (!step) { S.tutDone = true; saveState(); renderQuestUI(); return; }
+  if (step.reward && !questDoneFlag) {
+    if (step.reward.gold) { S.res.gold += step.reward.gold; S.stats.goldEarned += step.reward.gold; }
+    if (step.reward.titlePoints) S.titlePoints += step.reward.titlePoints;
+    sfx.coin();
+    toast(`퀘스트 완료! ${step.rewardText}`, 'good');
+  }
+  if (auto) {
+    questDoneFlag = true;
+    renderHUD(); renderQuestUI();
+    return;
+  }
+  questDoneFlag = false;
+  if (S.tutStep >= QUEST_STEPS.length - 1) {
+    S.tutDone = true;
+    toast('기본 안내를 모두 마쳤어요! 자유롭게 마을을 키워 보세요.', 'good');
+  } else {
+    S.tutStep++;
+    if (QUEST_STEPS[S.tutStep]?.id === 'chop') S.tutChopStart = S.res.wood;
+    // 화로 단계 진입 전에는 첫 눈보라가 오지 않게 넉넉히 유지
+    if (S.tutStep <= 4 && S.nextBlizzardAt < Date.now() + 180000) {
+      S.nextBlizzardAt = Date.now() + 180000;
+    }
+  }
+  saveState(); renderHUD(); renderQuestUI();
+}
+
+function checkQuestProgress() {
+  if (!S || S.tutDone || questDoneFlag || !world) return;
+  const step = QUEST_STEPS[S.tutStep];
+  if (!step || step.manual) return;
+  const p = world.player;
+  if (step.id === 'move' && Math.hypot(p.x - step.target.x, p.y - step.target.y) < 34) {
+    advanceQuest(true);
+  } else if (step.id === 'chop' && (S.res.wood - (S.tutChopStart || 0) >= 3 || world.player.bag.filter((x) => x === 'wood').length >= 3)) {
+    advanceQuest(true);
+  } else if (step.id === 'boost' && rt.boostedOnce) {
+    advanceQuest(true);
+  } else if (step.id === 'upgrade' && (S.upg.bag || 0) >= 1) {
+    advanceQuest(true);
+  }
+}
+
 // ---------- HUD ----------
 function titleBadge(t) { return t ? `<span class="title-badge">${icon('medal', 12)}${esc(t)}</span>` : ''; }
 function renderHUD() {
   if (!S) return;
   const v = visitData?.v;
   $('#hud-vname').innerHTML = v
-    ? `${icon('home', 14)} ${esc(v.villageName)} <span class="muted small">(${esc(v.nickname)})</span>`
-    : `${icon('tree', 15)} ${esc(S.villageName)} · Lv.${S.tree} ${titleBadge(S.title)}`;
+    ? `${icon('home', 14)} ${esc(v.villageName)}`
+    : `${icon('tree', 14)} ${esc(S.villageName)} · Lv.${S.tree}`;
 
   const tCls = S.temp >= 0 ? 'warm' : S.temp >= -15 ? 'cold' : 'freeze';
   const chips = [
@@ -141,14 +256,66 @@ function renderHUD() {
   $('#hud-res').innerHTML = chips.map(([k, val]) => `<span class="rchip"><img class="hud-ic" src="./sprites/item_${k}.png" alt="${RES[k].name}" />${val}</span>`).join('')
     + `<span class="rchip ${tCls}">${icon('temp', 14)}${Math.round(S.temp)}°C</span>`;
 
-  if (world) {
-    $('#hud-bag').textContent = `등짐 ${world.player.bag.length}/${world.bagCap(S)}`;
-  }
-  $('#btn-mute').innerHTML = icon(S.muted ? 'mute' : 'sound', 18);
+  if (world) $('#hud-bag').textContent = `등짐 ${world.player.bag.length}/${world.bagCap(S)}`;
+  $('#btn-pause').innerHTML = icon(paused ? 'play' : 'pause', 18);
+  $('#btn-help').innerHTML = icon('help', 18);
   $('#btn-save').innerHTML = icon('save', 18);
+  const muteBtn = $('#btn-mute');
+  muteBtn.innerHTML = icon(S.muted ? 'mute' : 'sound', 18);
+  muteBtn.classList.toggle('muted-on', !!S.muted);
+
   const b = $('#guest-badge');
   b.classList.toggle('hidden', !S.unreadComments);
   b.textContent = S.unreadComments > 9 ? '9+' : S.unreadComments || '';
+  renderQuestUI();
+}
+
+// ---------- 도움말 & 일시정지 모달 ----------
+function openHelp() {
+  sfx.click();
+  modal('도움말 · 조작 및 자원 안내', `
+    <div class="help-table">
+      <div class="help-row"><b>조작법</b><span>빈 땅 터치 이동 · 드래그 조이스틱 · WASD</span></div>
+      <div class="help-row"><b>목재</b><span>소나무 벌목 · AI 일꾼 채집</span></div>
+      <div class="help-row"><b>고기</b><span>순록·멧돼지 사냥 · 사냥꾼 주방</span></div>
+      <div class="help-row"><b>작물</b><span>서남쪽 온실 농장 밭 밟아 수확</span></div>
+      <div class="help-row"><b>생선·조개</b><span>남쪽 얼음 낚시터 · 해변 갯벌 해루질</span></div>
+      <div class="help-row"><b>골드(G)</b><span>교역소 자원 판매 · 퀘스트 보상</span></div>
+      <div class="help-row"><b>태양 정수</b><span>수정 광맥 채광 · 이웃 온기 · 눈보라 생존</span></div>
+      <div class="help-row"><b>칭호 P</b><span>업적 달성 · 눈보라 생존 · 퀘스트 보상</span></div>
+    </div>
+    <button class="btn primary wide" id="help-replay">퀘스트 안내 다시보기</button>
+  `, [{ label: '닫기' }]);
+  const rb = $('#help-replay');
+  if (rb) rb.onclick = () => {
+    $('#modal').classList.add('hidden');
+    if (S) { S.tutDone = false; S.tutStep = 0; questDoneFlag = false; saveState(); renderQuestUI(); }
+  };
+}
+
+async function openPause() {
+  sfx.click();
+  paused = true;
+  renderHUD();
+  const i = await modal('일시정지', '<p>게임이 잠시 멈췄어요. 이어서 하시겠어요?</p>', [
+    { label: '처음부터 다시 하기', cls: 'danger' },
+    { label: '계속하기', cls: 'primary' },
+  ]);
+  paused = false;
+  renderHUD();
+  if (i === 0) confirmReset();
+}
+
+async function confirmReset() {
+  const i = await modal('처음부터 다시 하기', '<p>현재 기기의 모든 진행 상황이 삭제돼요. 정말 초기화할까요?</p>', [
+    { label: '취소' },
+    { label: '삭제하고 초기화', cls: 'danger' },
+  ]);
+  if (i === 1) {
+    localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem('stv_save_v1');
+    location.reload();
+  }
 }
 
 // ---------- 슬라이드 시트 ----------
@@ -159,10 +326,7 @@ function openSheet(name) {
   if (name === 'rank') loadRankings();
   if (name === 'guest' && (myGuestbook === null || S.unreadComments > 0)) loadMyGuestbook();
 }
-function closeSheet() {
-  activeSheet = '';
-  $('#sheet').classList.add('hidden');
-}
+function closeSheet() { activeSheet = ''; $('#sheet').classList.add('hidden'); }
 
 function renderSheet() {
   const titleMap = { upgrade: '장비 강화 · 업적', rank: '설원 랭킹 · 마을 방문', cosmetic: '마을 꾸미기', guest: '방명록 · 설정', trade: '이웃 마을 특산품 거래', visitgb: '마을 방명록' };
@@ -171,7 +335,7 @@ function renderSheet() {
 
   if (activeSheet === 'upgrade') {
     body.innerHTML = `
-      <div class="row-sp"><span class="muted small">골드로 캐릭터 능력을 강화하세요</span><span class="pill warm">${icon('gold', 13)} ${fmt(S.res.gold)}G</span></div>
+      <div class="row-sp"><span class="muted small">골드 획득: 교역소 판매 · 퀘스트</span><span class="pill warm">${icon('gold', 13)} ${fmt(S.res.gold)}G</span></div>
       ${UPGRADES.map((u) => {
         const lv = S.upg[u.id] || 0;
         const cost = upgCost(u.id, lv);
@@ -181,27 +345,27 @@ function renderSheet() {
           <button class="btn primary sm" data-upg="${u.id}" ${max || S.res.gold < cost ? 'disabled' : ''}>${max ? 'MAX' : `${fmt(cost)}G`}</button>
         </div></div>`;
       }).join('')}
-      <h3 style="margin:6px 0 0;font-size:14px;color:#ffe6a8">업적 & 칭호 (${Object.keys(S.achievements).length}/${ACHIEVEMENTS.length})</h3>
+      <h3 style="margin:6px 0 0;font-size:15px;color:#ffe6a8">업적 & 칭호 (${Object.keys(S.achievements).length}/${ACHIEVEMENTS.length})</h3>
       ${ACHIEVEMENTS.map((a) => {
         const done = !!S.achievements[a.id];
-        return `<div class="card" style="opacity:${done ? 1 : 0.6}"><div class="row-sp">
-          <div><b>${a.name}</b><div class="small muted">${a.desc}</div></div>
+        return `<div class="card" style="opacity:${done ? 1 : 0.68}"><div class="row-sp">
+          <div class="grow"><b>${a.name}</b><div class="small muted">${a.desc}</div></div>
           ${titleBadge(a.title)}
         </div></div>`;
       }).join('')}`;
   } else if (activeSheet === 'cosmetic') {
     const sec = (label, cat) => `
-      <b style="color:#ffdf9a;font-size:13px">${label}</b>
+      <b style="color:#ffdf9a;font-size:14px">${label}</b>
       <div class="cos-grid">${COSMETICS[cat].map((it) => {
         const has = (S.unlockedCosmetics[cat] || []).includes(it.id);
         const on = cat === 'decor' ? (S.style.decor || []).includes(it.id) : S.style[cat] === it.id;
         return `<button class="cos-item ${on ? 'on' : ''}" data-cos-cat="${cat}" data-cos-id="${it.id}">
-          <b>${esc(it.name)}</b><small class="muted">${esc(it.desc)}</small>
+          <b>${esc(it.name)}</b><small class="muted small">${esc(it.desc)}</small>
           <span class="pill ${on ? 'warm' : ''}">${on ? '적용 중' : has ? '적용' : `${it.cost}P 해금`}</span>
         </button>`;
       }).join('')}</div>`;
     body.innerHTML = `
-      <div class="row-sp"><span class="muted small">방문객에게도 그대로 보여요!</span><span class="pill warm">${icon('medal', 12)} ${S.titlePoints}P</span></div>
+      <div class="row-sp"><span class="muted small">P 획득: 업적 · 눈보라 생존 · 퀘스트</span><span class="pill warm">${icon('medal', 12)} ${S.titlePoints}P</span></div>
       ${sec('설원 하늘 테마', 'sky')}${sec('세계수 불빛 색', 'light')}${sec('마을 장식', 'decor')}`;
   } else if (activeSheet === 'rank') {
     const server = (rankState.list || []).filter((p) => p.id !== S.playerId);
@@ -219,7 +383,7 @@ function renderSheet() {
         <div class="grow"><b>${esc(me.nickname)}</b> ${titleBadge(me.title)}<div class="small muted">${esc(me.villageName)} · 내 순위</div></div>
         <span class="rv">${val(me)}</span>
       </div></div>
-      <div class="row-sp"><span class="small muted">줄을 누르면 그 마을에 직접 놀러 가 거래·방명록 가능!</span><button class="btn sm" data-act="rank-refresh">새로고침</button></div>
+      <div class="row-sp"><span class="small muted">줄을 누르면 그 마을에 방문해 거래·방명록 가능!</span><button class="btn sm" data-act="rank-refresh">새로고침</button></div>
       <div class="rank-list">${all.slice(0, 50).map((p, i) => `<button class="rank-row ${p.me ? 'me' : ''}" data-visit="${esc(p.id)}">
         <span class="rk ${i < 3 ? 'top' + (i + 1) : ''}">${i + 1}</span>
         <span class="grow"><b>${esc(p.nickname)}</b> ${titleBadge(p.title)}${p.npc ? '<span class="npc">NPC</span>' : ''}<small>${esc(p.villageName)} · 세계수 Lv.${p.tree} · 시설 ${p.facTotal}</small></span>
@@ -252,6 +416,7 @@ function renderSheet() {
     const gbHtml = myGuestbook === null ? '<div class="muted center pad">불러오는 중…</div>'
       : myGuestbook.list.length ? `<div class="gb-list">${myGuestbook.list.map((c) => `<div class="gb-item"><div class="gb-meta"><b>${esc(c.authorName)}</b><span>${timeAgo(c.createdAt)}</span>${c.id ? `<button class="gb-del" data-del="${esc(c.id)}">${icon('trash', 14)}</button>` : ''}</div><p>${esc(c.text)}</p></div>`).join('')}</div>`
       : '<div class="muted center pad">아직 방명록이 비어 있어요.</div>';
+    const shownCode = codeRevealed ? syncCode() : 'STV-••••••••••••••••-••••';
     body.innerHTML = `
       <div class="row-sp"><b>내 마을 방명록</b><button class="btn sm" data-act="gb-refresh">새로고침</button></div>
       ${gbHtml}
@@ -265,12 +430,16 @@ function renderSheet() {
       </div>
       <b>동기화 코드 (다른 기기/APK 이어하기)</b>
       <div class="card form">
-        <div class="code-box"><code id="sync-code">${esc(syncCode())}</code><button class="btn sm" data-act="copy-code">복사</button></div>
+        <div class="code-box"><code id="sync-code">${esc(shownCode)}</code>
+          <button class="btn sm" data-act="toggle-code">${codeRevealed ? '숨김' : '보기'}</button>
+          <button class="btn sm" data-act="copy-code">복사</button>
+        </div>
         <button class="btn wide" data-act="manual-save">지금 서버에 저장</button>
         <input id="restore-code" placeholder="STV-... 코드 입력" autocomplete="off" />
         <button class="btn wide" data-act="restore">동기화 코드로 불러오기</button>
         <button class="btn danger wide" data-act="reset">처음부터 다시 하기</button>
-      </div>`;
+      </div>
+      <div class="credit">만든이 kimkirik</div>`;
   }
 }
 
@@ -296,7 +465,7 @@ async function doSync(manual = false, keepalive = false) {
         tree: S.tree, fac: S.fac, upg: S.upg, temp: Math.round(S.temp), sat: Math.round(S.sat),
         residents: 4 + (S.fac.housing || 1) * 3, blizzards: S.stats.blizzards || 0,
         style: S.style, unlockedCosmetics: S.unlockedCosmetics,
-        res: S.res, stats: S.stats, titlePoints: S.titlePoints, achievementsAt: S.achievements,
+        res: S.res, bag: S.bag, stats: S.stats, titlePoints: S.titlePoints, achievementsAt: S.achievements,
       },
     }, keepalive);
     dirty = false; S.registered = true; S.lastSyncAt = Date.now();
@@ -348,16 +517,14 @@ async function openVisit(id) {
     else return toast('마을을 불러올 수 없어요.', 'bad');
   }
   world.player.x = 0; world.player.y = 190;
-  $('#hud-side').classList.add('hidden');
   $('#hud-bottom').classList.add('hidden');
   $('#visit-bar').classList.remove('hidden');
   $('#top-banner').className = 'top-banner info';
-  $('#top-banner').textContent = `${visitData.v.villageName} 방문 중 — 자유롭게 걸어 다니며 구경하고 거래하세요!`;
+  $('#top-banner').textContent = `${visitData.v.villageName} 방문 중 — 구경하고 거래하세요!`;
   renderHUD();
 }
 function closeVisit() {
   visitData = null; closeSheet();
-  $('#hud-side').classList.remove('hidden');
   $('#hud-bottom').classList.remove('hidden');
   $('#visit-bar').classList.add('hidden');
   $('#top-banner').classList.add('hidden');
@@ -410,24 +577,25 @@ async function postComment() {
 }
 
 function checkAch() {
-  let any = false;
+  const got = [];
   for (const a of ACHIEVEMENTS) {
     if (!S.achievements[a.id] && a.check(S)) {
       S.achievements[a.id] = Date.now();
       S.titlePoints += 10;
       if (!S.title) S.title = a.title;
+      got.push(a);
       sfx.success(); toast(`업적 달성! 「${a.name}」 (+10P)`, 'good');
-      any = true;
     }
   }
-  if (any) { saveState(); markDirty(); renderHUD(); }
+  if (got.length) { saveState(); markDirty(); renderHUD(); }
+  return got;
 }
 
 // ---------- 메인 게임 루프 ----------
 let lastT = performance.now(), saveAcc = 0, hudAcc = 0, autoAcc = 0, loopStarted = false;
 function loop(now) {
   if (!loopStarted) return;
-  if (document.hidden || !lastT) {
+  if (document.hidden || !lastT || paused) {
     requestAnimationFrame(loop);
     return;
   }
@@ -439,7 +607,6 @@ function loop(now) {
     world.draw(now / 1000, dt, rt);
   }
   if (S && world) {
-    // 온도 & 자동 시설 생산
     const baseTemp = -18 + S.tree * 3 + (S.fac.furnace || 0) * 4 + (rt.boostUntil > tnow ? 8 : 0) - (rt.blizzard ? 18 : 0);
     S.temp += (baseTemp - S.temp) * Math.min(1, dt * 2);
     autoAcc += dt;
@@ -449,11 +616,14 @@ function loop(now) {
       if (S.fac.kitchen > 0) S.res.meat += S.fac.kitchen * 0.25;
       if (S.fac.mine > 0) { S.res.ore += S.fac.mine * 0.25; S.res.essence += S.fac.mine * 0.04; }
     }
-    // 눈보라 이벤트
+    // 튜토리얼 화로 체험 전에는 눈보라 대기
+    if (!S.tutDone && S.tutStep <= 4 && S.nextBlizzardAt < tnow + 120000) {
+      S.nextBlizzardAt = tnow + 180000;
+    }
     if (!rt.blizzard && !visitData) {
-      if (!rt.warned && tnow >= S.nextBlizzardAt - 25000) { rt.warned = true; sfx.warn(); toast('곧 눈보라가 몰려와요! 화로에 장작을 넣으세요!', 'bad'); }
+      if (!rt.warned && tnow >= S.nextBlizzardAt - 25000) { rt.warned = true; sfx.warn(); toast('곧 눈보라가 몰려와요! 장작을 투입해 대비하세요.', 'bad'); }
       if (tnow >= S.nextBlizzardAt) {
-        rt.blizzard = true; rt.blizzardEnd = tnow + 50000; rt.safeSec = 0; rt.totalSec = 0;
+        rt.blizzard = true; rt.blizzardEnd = tnow + 45000; rt.safeSec = 0; rt.totalSec = 0;
         startWind(); sfx.warn();
       }
     } else if (rt.blizzard) {
@@ -462,25 +632,41 @@ function loop(now) {
       if (!visitData) {
         const left = Math.max(0, Math.ceil((rt.blizzardEnd - tnow) / 1000));
         $('#top-banner').className = 'top-banner';
-        $('#top-banner').textContent = `눈보라 진행 중! ${left}초 · 온도 ${Math.round(S.temp)}°C (장작 투입으로 버티세요!)`;
+        $('#top-banner').textContent = `눈보라 진행 중! ${left}초 · 온도 ${Math.round(S.temp)}°C`;
       }
       if (tnow >= rt.blizzardEnd) {
         rt.blizzard = false; rt.warned = false; stopWind();
         if (!visitData) $('#top-banner').classList.add('hidden');
         S.nextBlizzardAt = tnow + 360000;
-        if (rt.safeSec / Math.max(1, rt.totalSec) >= 0.55) {
+        const ok = rt.safeSec / Math.max(1, rt.totalSec) >= 0.55;
+        if (ok) {
           const ess = 8 + S.tree * 3, gold = 50 * S.tree;
           S.res.essence += ess; S.res.gold += gold; S.titlePoints += 15; S.stats.blizzards++;
-          sfx.success(); toast(`눈보라 생존 성공! 정수 +${ess}, 골드 +${gold}G, +15P`, 'good');
-          checkAch(); markDirty();
+          const newly = checkAch();
+          const bzAch = newly.some((a) => a.id === 'first_blizzard');
+          sfx.success();
+          modal('눈보라 생존 성공!', `
+            <p>따뜻한 화로와 세계수 덕분에 눈보라를 무사히 버텨냈어요!</p>
+            <p class="gold">획득 보상: 태양 정수 +${ess} · 골드 +${gold}G · 칭호 포인트 +15P</p>
+            ${bzAch ? '<p class="ok"><b>업적 해금:</b> 「눈보라 생존자」 칭호를 얻었어요!</p>' : ''}
+          `);
+          markDirty();
         } else {
-          sfx.error(); toast('눈보라가 매서웠어요! 화로를 강화해 보세요.', 'bad');
+          const lostWood = Math.min(Math.floor(S.res.wood), 5);
+          S.res.wood -= lostWood;
+          sfx.error();
+          modal('눈보라에 마을이 얼어붙었어요', `
+            <p>온도를 충분히 유지하지 못해 추위에 떨었어요.</p>
+            <p style="color:#ff9494">손실: 목재 -${lostWood} (화로 강화 또는 장작 투입으로 대비해 보세요)</p>
+          `);
         }
+        saveState();
       }
     }
 
     world.update(dt, tnow, rt);
     world.draw(now / 1000, dt, rt);
+    checkQuestProgress();
 
     hudAcc += dt; saveAcc += dt;
     if (hudAcc >= 0.25) { hudAcc = 0; renderHUD(); }
@@ -491,16 +677,38 @@ function loop(now) {
 
 // ---------- 이벤트 바인딩 ----------
 function bind() {
-  $$('#hud-side .si').forEach((el) => (el.innerHTML = icon(el.dataset.icon, 22)));
-  $('#hud-side').onclick = (e) => { const b = e.target.closest('[data-sheet]'); if (b) { sfx.click(); openSheet(b.dataset.sheet); } };
+  $$('#hud-dock .si').forEach((el) => (el.innerHTML = icon(el.dataset.icon, 20)));
+  $('#hud-dock').onclick = (e) => { const b = e.target.closest('[data-sheet]'); if (b) { sfx.click(); openSheet(b.dataset.sheet); } };
   $('#sheet-close').onclick = closeSheet;
   $('#sheet').onclick = (e) => { if (e.target.id === 'sheet') closeSheet(); };
+  $('#btn-pause').onclick = openPause;
+  $('#btn-help').onclick = openHelp;
   $('#btn-mute').onclick = () => { S.muted = !S.muted; setMuted(S.muted); saveState(); renderHUD(); };
   $('#btn-save').onclick = () => doSync(true);
   $('#btn-boost').onclick = () => {
-    if (S.res.wood < 8) { sfx.error(); return toast('통나무가 8개 필요해요!', 'bad'); }
-    S.res.wood -= 8; rt.boostUntil = Math.max(rt.boostUntil, Date.now()) + 12000;
-    sfx.fire(); toast('화로에 장작을 넣었어요! (+8°C · 12초)', 'good'); renderHUD();
+    if (S.res.wood < 1) {
+      sfx.error();
+      world.highlightNearestPine(5);
+      return toast('목재가 부족해요! 화살표가 가리키는 소나무를 채집해 보세요.', 'bad');
+    }
+    S.res.wood -= 1;
+    rt.boostUntil = Math.max(rt.boostUntil, Date.now()) + 12000;
+    rt.boostedOnce = true;
+    sfx.fire();
+    toast('화로에 장작을 넣었어요! (+8°C · 12초)', 'good');
+    checkQuestProgress();
+    saveState(); renderHUD();
+  };
+  $('#quest-dialog').onclick = (e) => {
+    const b = e.target.closest('[data-q]');
+    if (!b) return;
+    sfx.click();
+    if (b.dataset.q === 'skip') {
+      S.tutDone = true; questDoneFlag = false; saveState(); renderQuestUI();
+      toast('안내는 우상단 ? 도움말에서 언제든 다시 볼 수 있어요.');
+    } else if (b.dataset.q === 'next' && !b.disabled) {
+      advanceQuest(false);
+    }
   };
   $('#visit-back').onclick = closeVisit;
   $('#visit-heart').onclick = sendHeart;
@@ -512,16 +720,14 @@ function bind() {
     if (document.hidden) { lastT = 0; pauseBgm(); return; }
     lastT = performance.now();
     startBgm();
-    if (world) {
-      world.resize();
-      world.draw(lastT / 1000, 0.016, rt);
-    }
+    if (world) { world.resize(); world.draw(lastT / 1000, 0.016, rt); }
   };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { lastT = 0; pauseBgm(); if (S) saveState(); }
     else resumeCanvas();
   });
   window.addEventListener('pageshow', resumeCanvas);
+  window.addEventListener('pagehide', () => { if (S) saveState(); });
   window.addEventListener('focus', resumeCanvas);
   document.addEventListener('resume', resumeCanvas);
 
@@ -532,7 +738,8 @@ function bind() {
       const id = b.dataset.upg, lv = S.upg[id] || 0, cost = upgCost(id, lv);
       if (S.res.gold < cost) return toast('골드가 부족해요!', 'bad');
       S.res.gold -= cost; S.upg[id] = lv + 1;
-      sfx.upgrade(); toast('강화 완료!', 'good'); saveState(); markDirty(); renderHUD(); renderSheet(); return;
+      sfx.upgrade(); toast('강화 완료!', 'good');
+      checkQuestProgress(); saveState(); markDirty(); renderHUD(); renderSheet(); return;
     }
     if (b.dataset.cosCat) {
       const cat = b.dataset.cosCat, id = b.dataset.cosId;
@@ -572,7 +779,9 @@ function bind() {
     else if (act === 'gb-refresh') loadMyGuestbook();
     else if (act === 'post-comment') postComment();
     else if (act === 'manual-save') doSync(true);
+    else if (act === 'toggle-code') { codeRevealed = !codeRevealed; renderSheet(); }
     else if (act === 'copy-code') {
+      codeRevealed = true; renderSheet();
       try { await navigator.clipboard.writeText(syncCode()); toast('동기화 코드를 복사했어요!', 'good'); } catch { toast('코드를 직접 복사해 주세요.'); }
     } else if (act === 'save-settings') {
       const nick = $('#set-nick').value.trim(), vn = $('#set-vname').value.trim(), intro = $('#set-intro').value.trim().slice(0, 40), title = $('#set-title').value;
@@ -582,8 +791,7 @@ function bind() {
     } else if (act === 'restore') {
       await restoreFromCode($('#restore-code').value);
     } else if (act === 'reset') {
-      const i = await modal('처음부터 다시 하기', '<p>현재 기기의 진행 상황을 초기화할까요?</p>', [{ label: '취소' }, { label: '초기화', cls: 'danger' }]);
-      if (i === 1) { localStorage.removeItem(SAVE_KEY); localStorage.removeItem('stv_save_v1'); location.reload(); }
+      confirmReset();
     }
   };
   $('#sheet-body').oninput = (e) => { if (e.target.id === 'gb-input') $('#gb-count').textContent = `${e.target.value.length}/80`; };
@@ -601,10 +809,11 @@ async function restoreFromCode(code) {
     Object.assign(S, {
       playerId: pid, secret: m[2], intro: d.intro || S.intro, title: d.title || '',
       tree: snap.tree || 1, fac: { ...S.fac, ...(snap.fac || {}) }, upg: { ...S.upg, ...(snap.upg || {}) },
-      res: { ...S.res, ...(snap.res || {}) }, stats: { ...S.stats, ...(snap.stats || {}), heartsReceived: d.hearts || 0 },
+      res: { ...S.res, ...(snap.res || {}) }, bag: Array.isArray(snap.bag) ? snap.bag : [],
+      stats: { ...S.stats, ...(snap.stats || {}), heartsReceived: d.hearts || 0 },
       titlePoints: snap.titlePoints || 15, achievements: snap.achievementsAt || {},
       style: snap.style || S.style, unlockedCosmetics: snap.unlockedCosmetics || S.unlockedCosmetics,
-      registered: true, lastSyncAt: Date.now(),
+      tutDone: true, registered: true, lastSyncAt: Date.now(),
     });
     saveState(); toast('마을을 불러왔어요!', 'good'); location.reload();
   } catch (e) { toast(e.message, 'bad'); }
@@ -624,11 +833,17 @@ function showOnboard() {
       <input id="ob-code" placeholder="STV-..." autocomplete="off" />
       <button class="btn wide" id="ob-restore">불러오기</button>
     </details>
+    <div class="credit">만든이 kimkirik</div>
   </div>`;
   $('#ob-start').onclick = () => {
     unlock();
     const nick = $('#ob-nick').value.trim(), vn = $('#ob-vname').value.trim();
-    if (nick.length < 2 || vn.length < 2 || hasBadWord(nick) || hasBadWord(vn)) return toast('2~12자로 고운 이름을 지어 주세요.', 'bad');
+    if (nick.length < 2 || vn.length < 2) {
+      sfx.error(); return toast('닉네임과 마을 이름을 2~12자로 입력해 주세요.', 'bad');
+    }
+    if (hasBadWord(nick) || hasBadWord(vn)) {
+      sfx.error(); return toast('고운 이름으로 지어 주세요.', 'bad');
+    }
     S = newState(nick, vn); saveState(); o.classList.add('hidden'); sfx.levelUp(); start();
   };
   $('#ob-restore').onclick = () => restoreFromCode($('#ob-code').value);
@@ -639,6 +854,7 @@ function ensureWorld() {
     world = new SnowWorld($('#game'), {
       getState: () => S,
       getVisit: () => visitData,
+      getGuideTarget: () => (!S || S.tutDone || questDoneFlag) ? null : (QUEST_STEPS[S.tutStep]?.target || null),
       onSyncDirty: markDirty,
       onAch: checkAch,
       onHUD: renderHUD,
@@ -658,6 +874,9 @@ function start() {
   }
   S.lastTick = Date.now();
   ensureWorld();
+  // 등짐 복원 (저장된 등짐이 있으면 그대로 유지, 용량 초과 방지)
+  const cap = world.bagCap(S);
+  world.player.bag = (S.bag || []).slice(0, cap);
   renderHUD();
   if (S.registered && Date.now() - S.lastSyncAt > 5 * 60000) doSync(false);
 }
