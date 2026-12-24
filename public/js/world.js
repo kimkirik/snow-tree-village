@@ -12,6 +12,11 @@ const SPRITE_NAMES = [
   'pine', 'worldtree',
   'bld_furnace', 'bld_market', 'bld_lumber', 'bld_kitchen', 'bld_housing', 'bld_mine',
   'animal_deer', 'animal_boar', 'pet_fox', 'pet_bear',
+  'item_wood', 'item_meat', 'item_crop', 'item_fish', 'item_shell', 'item_gold', 'item_ore', 'item_essence',
+  'ore_node', 'rock_snow', 'stump', 'greenhouse',
+  'crop_sprout', 'crop_mid', 'crop_ripe',
+  'ice_fishing', 'shell_clam', 'shell_crab',
+  'worker', 'snowman', 'lantern', 'ice_statue',
 ];
 
 const LIGHT_PAL = {
@@ -841,7 +846,11 @@ export class SnowWorld {
       drawList.push({ y: z.y, fn: () => this.drawZoneBuilding(ctx, z, lv, t, atm) });
     }
     for (const rk of this.rocks) drawList.push({ y: rk.y, fn: () => this.drawRock(ctx, rk, atm) });
-    for (const tr of this.trees) if (!tr.dead) drawList.push({ y: tr.y, fn: () => this.drawPine(ctx, tr, t, atm) });
+    for (const tr of this.trees) {
+      if (!tr.dead) drawList.push({ y: tr.y, fn: () => this.drawPine(ctx, tr, t, atm) });
+      else drawList.push({ y: tr.y, fn: () => this.drawStump(ctx, tr, atm) });
+    }
+    drawList.push({ y: 185, fn: () => this.drawGreenhouse(ctx, -430, 185, atm) });
     for (const an of this.animals) if (!an.dead) drawList.push({ y: an.y, fn: () => this.drawAnimal(ctx, an, atm) });
     for (const o of this.ores) if (!o.dead) drawList.push({ y: o.y, fn: () => this.drawOre(ctx, o, t, atm) });
     if (decor.includes('snowman')) drawList.push({ y: 40, fn: () => this.drawSnowman(ctx, -95, 40, atm) });
@@ -1232,12 +1241,40 @@ export class SnowWorld {
 
   drawRock(ctx, rk, atm) {
     this.drawShadow(ctx, rk.x, rk.y + 2, 18 * rk.s, 8 * rk.s, atm);
+    const sp = this.getSprite('rock_snow');
+    if (sp) {
+      const sz = 34 * rk.s;
+      const w = sz * (sp.naturalWidth / sp.naturalHeight);
+      const cached = this.getScaledSprite('rock_snow', w, sz) || sp;
+      ctx.drawImage(cached, rk.x - w / 2, rk.y - sz + 6, w, sz);
+      return;
+    }
     ctx.save(); ctx.translate(rk.x, rk.y); ctx.scale(rk.s, rk.s);
     ctx.fillStyle = rk.ice ? '#8fc8ea' : '#657396';
     ctx.beginPath(); ctx.moveTo(-16, 0); ctx.lineTo(-10, -14); ctx.lineTo(4, -17); ctx.lineTo(16, -6); ctx.lineTo(14, 0); ctx.closePath(); ctx.fill();
     ctx.fillStyle = rk.ice ? '#d8f3ff' : '#9aa8c7';
     ctx.beginPath(); ctx.moveTo(-10, -14); ctx.lineTo(4, -17); ctx.lineTo(8, -8); ctx.lineTo(-4, -5); ctx.closePath(); ctx.fill();
     ctx.restore();
+  }
+
+  drawStump(ctx, tr, atm) {
+    const sp = this.getSprite('stump');
+    if (!sp) return;
+    this.drawShadow(ctx, tr.x, tr.y + 2, 16, 7, atm);
+    const sz = 34 * tr.scale;
+    const w = sz * (sp.naturalWidth / sp.naturalHeight);
+    const cached = this.getScaledSprite('stump', w, sz) || sp;
+    ctx.drawImage(cached, tr.x - w / 2, tr.y - sz + 8, w, sz);
+  }
+
+  drawGreenhouse(ctx, x, y, atm) {
+    const sp = this.getSprite('greenhouse');
+    if (!sp) return;
+    this.drawShadow(ctx, x, y + 4, 54, 20, atm);
+    const w = 130;
+    const h = w * (sp.naturalHeight / sp.naturalWidth);
+    const cached = this.getScaledSprite('greenhouse', w, h) || sp;
+    ctx.drawImage(cached, x - w / 2, y - h + 14, w, h);
   }
 
   // ---------- 소나무 (높이 약 145px, 0.88~1.15 랜덤 스케일, 좌우 반전, wobble 유지) ----------
@@ -1267,16 +1304,23 @@ export class SnowWorld {
 
   drawOre(ctx, o, t, atm) {
     const wob = Math.sin(o.wobble * 24) * o.wobble * 4;
-    this.drawShadow(ctx, o.x, o.y + 3, 24, 10, atm);
+    this.drawShadow(ctx, o.x, o.y + 3, 28, 12, atm);
+    const spImg = this.getSprite('ore_node');
     ctx.save();
     ctx.translate(o.x + wob, o.y);
-    const sp = this.oreSprite;
-    ctx.drawImage(sp.canvas, -sp.ax, -sp.ay);
+    if (spImg) {
+      const h = 60, w = h * (spImg.naturalWidth / spImg.naturalHeight);
+      const cached = this.getScaledSprite('ore_node', w, h) || spImg;
+      ctx.drawImage(cached, -w / 2, -h + 10, w, h);
+    } else {
+      const sp = this.oreSprite;
+      ctx.drawImage(sp.canvas, -sp.ax, -sp.ay);
+    }
     const tw = 0.4 + 0.6 * Math.sin(t * 4.5 + o.x);
     ctx.fillStyle = `rgba(255,255,255,${tw})`;
     ctx.beginPath(); ctx.arc(6, -42, 3, 0, 6.29); ctx.fill();
     ctx.restore();
-    if (o.hp < o.maxHp) this.drawMiniHp(ctx, o.x, o.y - 52, o.hp / o.maxHp);
+    if (o.hp < o.maxHp) this.drawMiniHp(ctx, o.x, o.y - 58, o.hp / o.maxHp);
   }
 
   // ---------- 플레이어 (hero_idle / hero_walk / hero_attack, 키 약 86px, 발밑 중앙 앵커) ----------
@@ -1353,9 +1397,17 @@ export class SnowWorld {
 
   drawWorker(ctx, w, atm) {
     const hop = Math.abs(Math.sin(w.walk)) * 3.5;
-    this.drawShadow(ctx, w.x, w.y + 2, 11, 5, atm);
+    this.drawShadow(ctx, w.x, w.y + 2, 13, 5.5, atm);
     ctx.save(); ctx.translate(w.x, w.y);
-    if (w.carry) this.drawItemIcon(ctx, -w.dir * 9, -18 - hop, w.carry, 0.72);
+    if (w.carry) this.drawItemIcon(ctx, -w.dir * 12, -22 - hop, w.carry, 0.72);
+    const sp = this.getSprite('worker');
+    if (sp) {
+      const h = 52, wd = h * (sp.naturalWidth / sp.naturalHeight);
+      const cached = this.getScaledSprite('worker', wd, h) || sp;
+      ctx.translate(0, -hop); ctx.scale(w.dir, 1);
+      ctx.drawImage(cached, -wd / 2, -h + 4, wd, h);
+      ctx.restore(); return;
+    }
     ctx.translate(0, -hop); ctx.scale(w.dir, 1);
     ctx.fillStyle = w.coat; roundRect(ctx, -7.5, -18, 15, 16, 5); ctx.fill();
     ctx.fillStyle = '#f4f8ff'; ctx.fillRect(-7.5, -6, 15, 3);
@@ -1390,6 +1442,12 @@ export class SnowWorld {
 
   drawSnowman(ctx, x, y, atm) {
     this.drawShadow(ctx, x, y + 2, 14, 6, atm);
+    const sp = this.getSprite('snowman');
+    if (sp) {
+      const h = 38, w = h * (sp.naturalWidth / sp.naturalHeight);
+      const cached = this.getScaledSprite('snowman', w, h) || sp;
+      ctx.drawImage(cached, x - w / 2, y - h + 4, w, h); return;
+    }
     ctx.save(); ctx.translate(x, y);
     ctx.fillStyle = '#f6faff'; ctx.beginPath(); ctx.arc(0, -10, 12, 0, 6.29); ctx.fill();
     ctx.beginPath(); ctx.arc(0, -25, 8, 0, 6.29); ctx.fill();
@@ -1398,7 +1456,12 @@ export class SnowWorld {
     ctx.restore();
   }
   drawLantern(ctx, x, y, t, atm) {
-    this.drawShadow(ctx, x, y + 2, 8, 4, atm);
+    this.drawShadow(ctx, x, y + 2, 9, 4, atm);
+    const sp = this.getSprite('lantern');
+    if (sp) {
+      const cached = this.getScaledSprite('lantern', 30, 46) || sp;
+      ctx.drawImage(cached, x - 15, y - 42, 30, 46); return;
+    }
     ctx.save(); ctx.translate(x, y);
     ctx.fillStyle = '#38405c'; ctx.fillRect(-2.5, -36, 5, 36);
     ctx.fillStyle = '#ffe599'; ctx.fillRect(-4, -36, 8, 9);
@@ -1407,6 +1470,12 @@ export class SnowWorld {
   }
   drawIceStatue(ctx, x, y, t, atm) {
     this.drawShadow(ctx, x, y + 2, 14, 6, atm);
+    const sp = this.getSprite('ice_statue');
+    if (sp) {
+      const h = 40, w = h * (sp.naturalWidth / sp.naturalHeight);
+      const cached = this.getScaledSprite('ice_statue', w, h) || sp;
+      ctx.drawImage(cached, x - w / 2, y - h + 5, w, h); return;
+    }
     ctx.save(); ctx.translate(x, y);
     ctx.fillStyle = 'rgba(170,230,255,0.88)'; ctx.fillRect(-14, -7, 28, 7);
     ctx.beginPath(); ctx.moveTo(-8, -7); ctx.lineTo(-2, -34); ctx.lineTo(8, -38); ctx.lineTo(10, -7); ctx.closePath(); ctx.fill();
@@ -1434,10 +1503,17 @@ export class SnowWorld {
       }
     }
 
+    const fishSp = this.getSprite('ice_fishing');
     for (const pr of this.piers) {
-      ctx.fillStyle = '#6c4226'; ctx.fillRect(pr.x - 22, SEA_Y - 10, 44, 56);
-      ctx.fillStyle = '#9e683e';
-      for (let py = SEA_Y - 6; py < SEA_Y + 42; py += 9) ctx.fillRect(pr.x - 20, py, 40, 6);
+      if (fishSp) {
+        const w = 70, h = w * (fishSp.naturalHeight / fishSp.naturalWidth);
+        const cached = this.getScaledSprite('ice_fishing', w, h) || fishSp;
+        ctx.drawImage(cached, pr.x - w / 2, SEA_Y + 14 - h / 2, w, h);
+      } else {
+        ctx.fillStyle = '#6c4226'; ctx.fillRect(pr.x - 22, SEA_Y - 10, 44, 56);
+        ctx.fillStyle = '#9e683e';
+        for (let py = SEA_Y - 6; py < SEA_Y + 42; py += 9) ctx.fillRect(pr.x - 20, py, 40, 6);
+      }
       this.queueLabel(pr.x, SEA_Y + 60, '얼음 낚시터', '', 1, '#9ce6ff');
     }
 
@@ -1456,7 +1532,15 @@ export class SnowWorld {
       const tw = 0.7 + 0.3 * Math.sin(t * 5 + sh.x);
       ctx.fillStyle = `rgba(255,255,255,${tw * 0.5})`;
       ctx.beginPath(); ctx.ellipse(sh.x, sh.y + 2, 11, 5, 0, 0, 6.29); ctx.fill();
-      this.drawItemIcon(ctx, sh.x, sh.y - 2, 'shell', 0.95);
+      const sName = sh.kind === 'crab' ? 'shell_crab' : 'shell_clam';
+      const sImg = this.getSprite(sName);
+      if (sImg) {
+        const sz = 24, w = sz * (sImg.naturalWidth / sImg.naturalHeight);
+        const cached = this.getScaledSprite(sName, w, sz) || sImg;
+        ctx.drawImage(cached, sh.x - w / 2, sh.y - sz / 2 - 2, w, sz);
+      } else {
+        this.drawItemIcon(ctx, sh.x, sh.y - 2, 'shell', 0.95);
+      }
     }
 
     ctx.save();
@@ -1468,12 +1552,28 @@ export class SnowWorld {
       for (let ry = -10; ry <= 10; ry += 10) { ctx.beginPath(); ctx.moveTo(pl.x - 18, pl.y + ry); ctx.lineTo(pl.x + 18, pl.y + ry); ctx.stroke(); }
       if (pl.stage === 1) {
         const k = Math.min(1, pl.grow / 7.5);
-        for (const ox of [-10, 0, 10]) { ctx.fillStyle = '#6fd16b'; ctx.beginPath(); ctx.ellipse(pl.x + ox, pl.y - 4 - k * 5, 3 + k * 2, 5 + k * 4, 0, 0, 6.29); ctx.fill(); }
+        const cname = k < 0.5 ? 'crop_sprout' : 'crop_mid';
+        const cImg = this.getSprite(cname);
+        if (cImg) {
+          const sz = k < 0.5 ? 24 : 28, w = sz * (cImg.naturalWidth / cImg.naturalHeight);
+          const cached = this.getScaledSprite(cname, w, sz) || cImg;
+          ctx.drawImage(cached, pl.x - w / 2, pl.y - sz / 2 - 4, w, sz);
+        } else {
+          for (const ox of [-10, 0, 10]) { ctx.fillStyle = '#6fd16b'; ctx.beginPath(); ctx.ellipse(pl.x + ox, pl.y - 4 - k * 5, 3 + k * 2, 5 + k * 4, 0, 0, 6.29); ctx.fill(); }
+        }
       } else if (pl.stage === 2) {
-        const sway = Math.sin(t * 3 + pl.x) * 2;
-        for (const ox of [-12, 0, 12]) {
-          ctx.fillStyle = '#7ad968'; ctx.fillRect(pl.x + ox - 1.5, pl.y - 14, 3, 14);
-          ctx.fillStyle = '#ffd857'; ctx.beginPath(); ctx.arc(pl.x + ox + sway, pl.y - 16, 5.5, 0, 6.29); ctx.fill();
+        const rImg = this.getSprite('crop_ripe') || this.getSprite('crop_sprout');
+        if (rImg) {
+          const nm = this.getSprite('crop_ripe') ? 'crop_ripe' : 'crop_sprout';
+          const sz = 32, w = sz * (rImg.naturalWidth / rImg.naturalHeight);
+          const cached = this.getScaledSprite(nm, w, sz) || rImg;
+          ctx.drawImage(cached, pl.x - w / 2, pl.y - sz / 2 - 5, w, sz);
+        } else {
+          const sway = Math.sin(t * 3 + pl.x) * 2;
+          for (const ox of [-12, 0, 12]) {
+            ctx.fillStyle = '#7ad968'; ctx.fillRect(pl.x + ox - 1.5, pl.y - 14, 3, 14);
+            ctx.fillStyle = '#ffd857'; ctx.beginPath(); ctx.arc(pl.x + ox + sway, pl.y - 16, 5.5, 0, 6.29); ctx.fill();
+          }
         }
       }
     }
@@ -1482,6 +1582,15 @@ export class SnowWorld {
   }
 
   drawItemIcon(ctx, x, y, type, sc = 1) {
+    const spName = `item_${type}`;
+    const sp = this.getSprite(spName);
+    if (sp) {
+      const sz = 25 * sc;
+      const w = sz * (sp.naturalWidth / sp.naturalHeight);
+      const cached = this.getScaledSprite(spName, w, sz) || sp;
+      ctx.drawImage(cached, x - w / 2, y - sz / 2, w, sz);
+      return;
+    }
     ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc);
     if (type === 'wood') {
       ctx.fillStyle = '#9c5d2e'; roundRect(ctx, -9, -4, 18, 8, 3); ctx.fill();

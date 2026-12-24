@@ -1,4 +1,4 @@
-const CACHE = 'stv-v7';
+const CACHE = 'stv-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -26,6 +26,17 @@ const ASSETS = [
   './sprites/bld_housing.png',
   './sprites/bld_mine.png',
   './sprites/animal_deer.png',
+  './sprites/item_wood.png',
+  './sprites/item_meat.png',
+  './sprites/item_crop.png',
+  './sprites/item_fish.png',
+  './sprites/item_shell.png',
+  './sprites/item_gold.png',
+  './sprites/item_ore.png',
+  './sprites/item_essence.png',
+  './sprites/ore_node.png',
+  './sprites/crop_sprout.png',
+  './sprites/ice_fishing.png',
   './audio/bgm.mp3',
 ];
 

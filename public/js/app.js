@@ -138,7 +138,7 @@ function renderHUD() {
     ['gold', fmt(S.res.gold)],
     ['essence', fmt(S.res.essence)],
   ];
-  $('#hud-res').innerHTML = chips.map(([k, val]) => `<span class="rchip">${icon(k, 14)}${val}</span>`).join('')
+  $('#hud-res').innerHTML = chips.map(([k, val]) => `<span class="rchip"><img class="hud-ic" src="./sprites/item_${k}.png" alt="${RES[k].name}" />${val}</span>`).join('')
     + `<span class="rchip ${tCls}">${icon('temp', 14)}${Math.round(S.temp)}°C</span>`;
 
   if (world) {

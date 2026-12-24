@@ -49,6 +49,7 @@ input, textarea, select, code { user-select: text; font-family: inherit; }
   background: var(--glass); border: 1px solid var(--border); backdrop-filter: blur(8px);
   font-size: 12px; font-weight: 800; box-shadow: 0 3px 10px rgba(0,0,0,0.28);
 }
+.hud-ic { width: 19px; height: 19px; object-fit: contain; display: inline-block; flex-shrink: 0; }
 .rchip.warm { color: #ffcb70; }
 .rchip.cold { color: #8cd0ff; }
 .rchip.freeze { color: #ff8080; border-color: rgba(255,120,120,0.5); }
