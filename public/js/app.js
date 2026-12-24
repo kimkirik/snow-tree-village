@@ -253,7 +253,7 @@ function renderHUD() {
     ['gold', fmt(S.res.gold)],
     ['essence', fmt(S.res.essence)],
   ];
-  $('#hud-res').innerHTML = chips.map(([k, val]) => `<span class="rchip"><img class="hud-ic" src="./sprites/item_${k}.png" alt="${RES[k].name}" />${val}</span>`).join('')
+  $('#hud-res').innerHTML = chips.map(([k, val]) => `<span class="rchip" data-res="${k}"><img class="hud-ic" src="./sprites/item_${k}.png" alt="${RES[k].name}" />${val}</span>`).join('')
     + `<span class="rchip ${tCls}">${icon('temp', 14)}${Math.round(S.temp)}°C</span>`;
 
   if (world) $('#hud-bag').textContent = `등짐 ${world.player.bag.length}/${world.bagCap(S)}`;
@@ -270,12 +270,86 @@ function renderHUD() {
   renderQuestUI();
 }
 
+function flashRes(key, delta, reason = '') {
+  renderHUD();
+  const chip = document.querySelector(`#hud-res .rchip[data-res="${key}"]`);
+  const host = $('#hud-top');
+  if (chip && host) {
+    chip.classList.remove('rchip-up', 'rchip-down');
+    void chip.offsetWidth;
+    chip.classList.add(delta >= 0 ? 'rchip-up' : 'rchip-down');
+    const cr = chip.getBoundingClientRect();
+    const hr = host.getBoundingClientRect();
+    const pop = document.createElement('span');
+    pop.className = `res-delta ${delta >= 0 ? 'up' : 'down'}`;
+    pop.style.left = `${Math.round(cr.left - hr.left + cr.width / 2)}px`;
+    pop.style.top = `${Math.round(cr.bottom - hr.top + 2)}px`;
+    pop.textContent = delta >= 0 ? `+${delta}` : `${delta}`;
+    host.appendChild(pop);
+    setTimeout(() => pop.remove(), 1100);
+  }
+  if (delta < 0 && reason) {
+    const label = RES[key]?.name || key;
+    toast(`${label} ${delta} (${reason})`, 'bad');
+  }
+}
+
+function renderActionStatus(text) {
+  const el = $('#action-status');
+  if (!el) return;
+  if (!text) {
+    el.classList.add('hidden');
+    el.textContent = '';
+  } else {
+    el.textContent = text;
+    el.classList.remove('hidden');
+  }
+}
+
+function renderZonePrompt(zone, nextLv, cost) {
+  const el = $('#build-prompt');
+  if (!el) return;
+  if (!zone || !S) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  const entries = Object.entries(cost || {}).filter(([, v]) => v > 0);
+  const canAfford = entries.every(([k, v]) => Math.floor(S.res[k] || 0) >= v);
+  const costText = entries.map(([k, v]) => {
+    const have = Math.floor(S.res[k] || 0);
+    const ok = have >= v;
+    return `<span style="color:${ok ? '#9ef5c0' : '#ff9c9c'}">${RES[k]?.name || k} ${have}/${v}</span>`;
+  }).join(' · ');
+  el.innerHTML = `
+    <div class="build-prompt-head">
+      <span>${esc(zone.name)} Lv.${nextLv} 건설</span>
+      <span class="small muted">${canAfford ? '건설 가능' : '자원 부족'}</span>
+    </div>
+    <div class="build-prompt-cost">필요 자원: ${costText}</div>
+    <div class="build-prompt-btns">
+      <button class="btn sm" data-bp="cancel">닫기</button>
+      <button class="btn primary sm" data-bp="build" ${canAfford ? '' : 'disabled'}>건설하기</button>
+    </div>`;
+  el.classList.remove('hidden');
+  el.querySelector('[data-bp="cancel"]').onclick = () => {
+    el.classList.add('hidden');
+  };
+  el.querySelector('[data-bp="build"]').onclick = () => {
+    if (world && world.confirmZoneBuild(S, zone.id)) {
+      el.classList.add('hidden');
+      saveState();
+    }
+  };
+}
+
 // ---------- 도움말 & 일시정지 모달 ----------
 function openHelp() {
   sfx.click();
   modal('도움말 · 조작 및 자원 안내', `
     <div class="help-table">
-      <div class="help-row"><b>조작법</b><span>빈 땅 터치 이동 · 드래그 조이스틱 · WASD</span></div>
+      <div class="help-row"><b>조작법</b><span>소나무·자원 터치 이동 · 드래그 조이스틱 · WASD</span></div>
+      <div class="help-row"><b>내려놓기</b><span>등짐이 차면 교역소(판매)나 세계수(성장)로 이동</span></div>
       <div class="help-row"><b>목재</b><span>소나무 벌목 · AI 일꾼 채집</span></div>
       <div class="help-row"><b>고기</b><span>순록·멧돼지 사냥 · 사냥꾼 주방</span></div>
       <div class="help-row"><b>작물</b><span>서남쪽 온실 농장 밭 밟아 수확</span></div>
@@ -655,9 +729,10 @@ function loop(now) {
           const lostWood = Math.min(Math.floor(S.res.wood), 5);
           S.res.wood -= lostWood;
           sfx.error();
+          if (lostWood > 0) flashRes('wood', -lostWood, '눈보라 손실');
           modal('눈보라에 마을이 얼어붙었어요', `
             <p>온도를 충분히 유지하지 못해 추위에 떨었어요.</p>
-            <p style="color:#ff9494">손실: 목재 -${lostWood} (화로 강화 또는 장작 투입으로 대비해 보세요)</p>
+            <p style="color:#ff9494">손실: 목재 -${lostWood} (눈보라 손실 · 화로 강화 또는 장작 투입으로 대비)</p>
           `);
         }
         saveState();
@@ -695,6 +770,7 @@ function bind() {
     rt.boostUntil = Math.max(rt.boostUntil, Date.now()) + 12000;
     rt.boostedOnce = true;
     sfx.fire();
+    flashRes('wood', -1, '장작 투입');
     toast('화로에 장작을 넣었어요! (+8°C · 12초)', 'good');
     checkQuestProgress();
     saveState(); renderHUD();
@@ -859,6 +935,9 @@ function ensureWorld() {
       onAch: checkAch,
       onHUD: renderHUD,
       onToast: toast,
+      onResChange: flashRes,
+      onActionStatus: renderActionStatus,
+      onZonePrompt: renderZonePrompt,
     });
   }
   if (!loopStarted) { loopStarted = true; requestAnimationFrame(loop); }

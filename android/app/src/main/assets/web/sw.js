@@ -1,4 +1,4 @@
-const CACHE = 'stv-v9';
+const CACHE = 'stv-v11';
 const ASSETS = [
   './',
   './index.html',
@@ -35,8 +35,22 @@ const ASSETS = [
   './sprites/item_ore.png',
   './sprites/item_essence.png',
   './sprites/ore_node.png',
+  './sprites/rock_snow.png',
+  './sprites/stump.png',
+  './sprites/greenhouse.png',
   './sprites/crop_sprout.png',
+  './sprites/crop_mid.png',
+  './sprites/crop_ripe.png',
   './sprites/ice_fishing.png',
+  './sprites/shell_clam.png',
+  './sprites/shell_crab.png',
+  './sprites/worker.png',
+  './sprites/snowman.png',
+  './sprites/lantern.png',
+  './sprites/ice_statue.png',
+  './sprites/animal_boar.png',
+  './sprites/pet_fox.png',
+  './sprites/pet_bear.png',
   './audio/bgm.mp3',
 ];
 
