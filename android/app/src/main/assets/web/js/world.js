@@ -1250,11 +1250,25 @@ export class SnowWorld {
       this.workers.push({
         x: Math.cos(a) * 90, y: Math.sin(a) * 90, dir: 1, walk: 0, stepAcc: 0,
         moving: false, frameIdx: 0,
+        hp: 100, maxHp: 100, downTimer: 0, wobble: 0,
         state: 'seek', target: null, carry: null, timer: 0,
         coat: ['#e06353', '#528ad4', '#5db373', '#d9a03d', '#946fd4'][this.workers.length % 5],
       });
     }
     for (const w of this.workers) {
+      if (typeof w.hp !== 'number') { w.hp = 100; w.maxHp = 100; w.downTimer = 0; w.wobble = 0; }
+      if (w.wobble > 0) w.wobble = Math.max(0, w.wobble - dt * 4);
+      if (w.downTimer > 0) {
+        w.downTimer -= dt;
+        w.moving = false;
+        if (w.downTimer <= 0) {
+          w.downTimer = 0;
+          w.hp = w.maxHp;
+          this.spawnParticles(w.x, w.y - 20, '#7de89c', 10, 75, 'spark');
+          this.addFloater(w.x, w.y - 52, '주민 부활!', '#7de89c');
+        }
+        continue;
+      }
       w.moving = false;
       if (w.state === 'seek') {
         const pool = [...this.trees.filter((t) => !t.dead), ...this.animals.filter((a) => !a.dead)];
@@ -2003,35 +2017,55 @@ export class SnowWorld {
   }
 
   drawWorker(ctx, w, atm) {
-    const hop = w.moving ? Math.abs(Math.sin(w.walk)) * 3.0 : 0;
+    const isDown = (w.downTimer || 0) > 0;
+    const sh = Math.sin((w.wobble || 0) * 24) * (w.wobble || 0) * 3.5;
+    const hop = w.moving && !isDown ? Math.abs(Math.sin(w.walk)) * 3.0 : 0;
     this.drawShadow(ctx, w.x, w.y + 2, 13, 5.5, atm);
-    ctx.save(); ctx.translate(w.x, w.y);
-    if (w.carry) this.drawItemIcon(ctx, -w.dir * 12, -22 - hop, w.carry, 0.72);
+    ctx.save(); ctx.translate(w.x + sh, w.y);
+    if (isDown) ctx.globalAlpha = 0.45;
+    if (w.carry && !isDown) this.drawItemIcon(ctx, -w.dir * 12, -22 - hop, w.carry, 0.72);
     const sheet = this.getSprite('worker_sheet');
     if (sheet) {
       const cellW = 320, cellH = 384;
       const h = 54, wd = h * (cellW / cellH);
-      const fIdx = w.frameIdx || 0;
+      const fIdx = isDown ? 0 : (w.frameIdx || 0);
       const cachedFrame = this.getSheetFrame(this.workerFrames || (this.workerFrames = {}), 'worker_sheet', cellW, cellH, fIdx, wd, h);
-      ctx.translate(0, -hop); ctx.scale(w.dir, 1);
+      ctx.save(); ctx.translate(0, -hop); ctx.scale(w.dir, 1);
       if (cachedFrame) ctx.drawImage(cachedFrame, -wd / 2, -h + 4, wd, h);
       else ctx.drawImage(sheet, fIdx * cellW, 0, cellW, cellH, -wd / 2, -h + 4, wd, h);
-      ctx.restore(); return;
+      ctx.restore();
+    } else {
+      const sp = this.getSprite('worker');
+      if (sp) {
+        const h = 52, wd = h * (sp.naturalWidth / sp.naturalHeight);
+        const cached = this.getScaledSprite('worker', wd, h) || sp;
+        ctx.save(); ctx.translate(0, -hop); ctx.scale(w.dir, 1);
+        ctx.drawImage(cached, -wd / 2, -h + 4, wd, h);
+        ctx.restore();
+      } else {
+        ctx.save(); ctx.translate(0, -hop); ctx.scale(w.dir, 1);
+        ctx.fillStyle = w.coat; roundRect(ctx, -7.5, -18, 15, 16, 5); ctx.fill();
+        ctx.fillStyle = '#f4f8ff'; ctx.fillRect(-7.5, -6, 15, 3);
+        ctx.fillStyle = '#ffe0bd'; ctx.beginPath(); ctx.arc(0, -23, 7, 0, 6.29); ctx.fill();
+        ctx.fillStyle = w.coat; ctx.beginPath(); ctx.arc(0, -25, 7.5, Math.PI, 0); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -33, 2.5, 0, 6.29); ctx.fill();
+        ctx.restore();
+      }
     }
-    const sp = this.getSprite('worker');
-    if (sp) {
-      const h = 52, wd = h * (sp.naturalWidth / sp.naturalHeight);
-      const cached = this.getScaledSprite('worker', wd, h) || sp;
-      ctx.translate(0, -hop); ctx.scale(w.dir, 1);
-      ctx.drawImage(cached, -wd / 2, -h + 4, wd, h);
-      ctx.restore(); return;
+    ctx.globalAlpha = 1;
+    // 침공 중이거나 체력이 줄어든 주민은 항상 체력 바 / 부활 시간 표시
+    const hp = w.hp ?? 100, maxHp = w.maxHp ?? 100;
+    if (isDown) {
+      ctx.font = '800 10px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,16,38,0.92)';
+      const txt = `부활 ${Math.ceil(w.downTimer)}s`;
+      ctx.strokeText(txt, 0, -56); ctx.fillStyle = '#ffcb70'; ctx.fillText(txt, 0, -56);
+    } else if (this.raidActive || hp < maxHp) {
+      const r = Math.max(0, hp / Math.max(1, maxHp));
+      ctx.fillStyle = 'rgba(10,16,38,0.86)'; roundRect(ctx, -20, -60, 40, 6, 3); ctx.fill();
+      ctx.fillStyle = r > 0.45 ? '#7de89c' : '#ff6b6b';
+      roundRect(ctx, -19, -59, Math.max(0, 38 * r), 4, 2); ctx.fill();
     }
-    ctx.translate(0, -hop); ctx.scale(w.dir, 1);
-    ctx.fillStyle = w.coat; roundRect(ctx, -7.5, -18, 15, 16, 5); ctx.fill();
-    ctx.fillStyle = '#f4f8ff'; ctx.fillRect(-7.5, -6, 15, 3);
-    ctx.fillStyle = '#ffe0bd'; ctx.beginPath(); ctx.arc(0, -23, 7, 0, 6.29); ctx.fill();
-    ctx.fillStyle = w.coat; ctx.beginPath(); ctx.arc(0, -25, 7.5, Math.PI, 0); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -33, 2.5, 0, 6.29); ctx.fill();
     ctx.restore();
   }
 
@@ -2500,21 +2534,12 @@ export class SnowWorld {
     ctx.restore();
   }
 
-  startRaid(S, now) {
-    if (!S) return;
-    this.raidPhase = (S.raidPhase || 0) + 1;
-    S.raidPhase = this.raidPhase;
-    const spec = RAID_PHASES[(this.raidPhase - 1) % RAID_PHASES.length];
-    const scale = 1 + Math.floor((this.raidPhase - 1) / 3) * 0.45;
-    this.enemies = [];
-    this.projectiles = [];
-    this.raidActive = true;
-    this.raidGuard = 100;
-    const count = spec.count + Math.min(4, Math.floor((this.raidPhase - 1) / 3));
+  spawnRaidWave(spec, count, scale) {
     for (let i = 0; i < count; i++) {
-      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const ang = (Math.PI * 2 * i) / Math.max(1, count) + (Math.random() - 0.5) * 0.45;
       const dist = 360 + Math.random() * 110;
       const maxHp = Math.round(spec.baseHp * scale);
+      const atk = Math.round((spec.baseAtk || 12) * scale);
       this.enemies.push({
         kind: spec.kind,
         name: spec.name,
@@ -2524,13 +2549,41 @@ export class SnowWorld {
         speed: spec.speed * (0.9 + Math.random() * 0.2),
         hp: maxHp,
         maxHp,
+        atk,
+        atkCd: 0.4 + Math.random() * 0.5,
         phase: Math.random() * 6,
         wobble: 0,
       });
     }
+  }
+
+  startRaid(S, now) {
+    if (!S) return;
+    this.raidPhase = (S.raidPhase || 0) + 1;
+    S.raidPhase = this.raidPhase;
+    const spec = RAID_PHASES[(this.raidPhase - 1) % RAID_PHASES.length];
+    const scale = 1 + Math.floor((this.raidPhase - 1) / 3) * 0.35;
+    const extra = Math.min(2, Math.floor((this.raidPhase - 1) / 3));
+    this.enemies = [];
+    this.projectiles = [];
+    this.raidActive = true;
+    this.raidGuard = 100;
+    this.raidNpcDown = 0;
+    this.raidWaves = spec.waves.map((n) => n + extra);
+    this.raidWaveIdx = 1;
+    this.raidNextWaveAt = now + 8500;
+    this.raidTotalWaves = this.raidWaves.length;
+    this.spawnRaidWave(spec, this.raidWaves[0], scale);
+    // 모든 살아 있는 주민 HP 초기화
+    for (const w of this.workers) { w.hp = w.maxHp || 100; w.downTimer = 0; }
     sfx.warn();
-    this.hooks.onToast?.(`⚔️ [페이즈 ${this.raidPhase}] ${spec.name} 침공! (${count}마리) — 세계수를 지키세요!`, 'bad');
-    this.hooks.onRaidState?.({ active: true, phase: this.raidPhase, name: spec.name, left: this.enemies.length, guard: this.raidGuard });
+    const aliveNpc = this.workers.filter((w) => (w.downTimer || 0) <= 0).length;
+    this.hooks.onToast?.(`⚔️ [페이즈 ${this.raidPhase}] ${spec.name} 침공! 적들이 주민(NPC)을 공격합니다!`, 'bad');
+    this.hooks.onRaidState?.({
+      active: true, phase: this.raidPhase, name: spec.name,
+      left: this.enemies.length, wave: this.raidWaveIdx, totalWaves: this.raidTotalWaves,
+      aliveNpc, totalNpc: this.workers.length, guard: Math.round(this.raidGuard),
+    });
   }
 
   updateRaid(S, dt, now) {
@@ -2541,43 +2594,98 @@ export class SnowWorld {
       return;
     }
 
+    const spec = RAID_PHASES[(this.raidPhase - 1) % RAID_PHASES.length];
+    const scale = 1 + Math.floor((this.raidPhase - 1) / 3) * 0.35;
+
+    // 웨이브(물결) 분할 스폰
+    if (this.raidWaveIdx < this.raidTotalWaves && (now >= this.raidNextWaveAt || this.enemies.length === 0)) {
+      const nextCount = this.raidWaves[this.raidWaveIdx];
+      this.raidWaveIdx += 1;
+      this.raidNextWaveAt = now + 8500;
+      this.spawnRaidWave(spec, nextCount, scale);
+      sfx.warn();
+      this.hooks.onToast?.(`⚔️ 웨이브 ${this.raidWaveIdx}/${this.raidTotalWaves}! ${spec.name} ${nextCount}마리 추가 진입!`, 'bad');
+    }
+
     const wep = WEAPONS[Math.min(WEAPONS.length - 1, Math.max(0, S.weaponLv || 0))];
     this.raidHitCd = Math.max(0, this.raidHitCd - dt);
     const p = this.player;
 
-    // 적 이동 & 세계수 공격
+    // 클릭/터치로 선택한 적을 실시간 자동 추적
+    if (this.tapGoal?.type === 'enemy' && this.enemies.includes(this.tapGoal.obj)) {
+      const tEn = this.tapGoal.obj;
+      this.moveTarget = { x: tEn.x, y: tEn.y + 8 };
+    } else if (this.tapGoal?.type === 'enemy') {
+      this.tapGoal = null;
+    }
+
+    const livingWorkers = this.workers.filter((w) => (w.downTimer || 0) <= 0);
+
+    // 적 이동 & 가장 가까운 NPC(주민) 직접 공격! (주민 전원 쓰러지면 세계수 공격)
     let nearest = null, bestD = 9999;
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const en = this.enemies[i];
       en.phase += dt * 7;
       if (en.wobble > 0) en.wobble = Math.max(0, en.wobble - dt * 4);
-      const dx = -en.x, dy = -en.y, d = Math.hypot(dx, dy);
-      if (d > 54) {
-        en.x += (dx / d) * en.speed * dt;
-        en.y += (dy / d) * en.speed * dt;
-        en.dir = dx >= 0 ? 1 : -1;
-      } else {
-        this.raidGuard = Math.max(0, this.raidGuard - dt * 6.5);
+      en.atkCd = Math.max(0, (en.atkCd || 0) - dt);
+
+      let targetNpc = null, npcD = 9999;
+      for (const w of livingWorkers) {
+        const wd = Math.hypot(w.x - en.x, w.y - en.y);
+        if (wd < npcD) { npcD = wd; targetNpc = w; }
       }
+
+      if (targetNpc) {
+        const dx = targetNpc.x - en.x, dy = targetNpc.y - en.y;
+        if (npcD > 36) {
+          en.x += (dx / npcD) * en.speed * dt;
+          en.y += (dy / npcD) * en.speed * dt;
+          en.dir = dx >= 0 ? 1 : -1;
+        } else if (en.atkCd <= 0) {
+          en.atkCd = 1.1;
+          targetNpc.hp = Math.max(0, (targetNpc.hp ?? 100) - (en.atk || 12));
+          targetNpc.wobble = 1.0;
+          this.spawnParticles(targetNpc.x, targetNpc.y - 20, '#ff6b6b', 5, 70, 'dot');
+          this.addFloater(targetNpc.x, targetNpc.y - 54, `-${en.atk || 12}`, '#ff6b6b');
+          if (targetNpc.hp <= 0) {
+            targetNpc.downTimer = 18;
+            this.raidNpcDown = (this.raidNpcDown || 0) + 1;
+            this.hooks.onToast?.('주민이 쓰러졌어요! (18초 후 부활)', 'bad');
+          }
+        }
+      } else {
+        const dx = -en.x, dy = -en.y, d = Math.hypot(dx, dy);
+        if (d > 54) {
+          en.x += (dx / d) * en.speed * dt;
+          en.y += (dy / d) * en.speed * dt;
+          en.dir = dx >= 0 ? 1 : -1;
+        } else {
+          this.raidGuard = Math.max(0, this.raidGuard - dt * 6.5);
+        }
+      }
+
       const pd = Math.hypot(p.x - en.x, p.y - en.y);
       if (pd < bestD) { bestD = pd; nearest = en; }
     }
 
     // 장착 무기로 자동/연속 공격 (화살은 원거리 투사체!)
-    if (nearest && bestD <= wep.range && this.raidHitCd <= 0) {
+    const targetForAtk = (this.tapGoal?.type === 'enemy' && this.enemies.includes(this.tapGoal.obj) && Math.hypot(p.x - this.tapGoal.obj.x, p.y - this.tapGoal.obj.y) <= wep.range)
+      ? this.tapGoal.obj
+      : nearest;
+    if (targetForAtk && Math.hypot(p.x - targetForAtk.x, p.y - targetForAtk.y) <= wep.range && this.raidHitCd <= 0) {
       this.raidHitCd = wep.cd;
-      p.dir = nearest.x >= p.x ? 1 : -1;
+      p.dir = targetForAtk.x >= p.x ? 1 : -1;
       p.squash = 0.92;
-      const dmg = Math.max(12, Math.round(this.axePower(S) * 18 * wep.mult));
+      const dmg = Math.max(16, Math.round(this.axePower(S) * 20 * wep.mult));
       if (wep.ranged) {
         sfx.throwItem();
         this.projectiles.push({
           x: p.x, y: p.y - 26,
-          tx: nearest.x, ty: nearest.y - 22,
-          target: nearest, dmg, speed: 520,
+          tx: targetForAtk.x, ty: targetForAtk.y - 22,
+          target: targetForAtk, dmg, speed: 520,
         });
       } else {
-        this.damageEnemy(S, nearest, dmg, wep.id);
+        this.damageEnemy(S, targetForAtk, dmg, wep.id);
       }
     }
 
@@ -2596,18 +2704,24 @@ export class SnowWorld {
       }
     }
 
-    // 침공 종료 판정
-    if (this.enemies.length === 0) {
+    const aliveNpc = this.workers.filter((w) => (w.downTimer || 0) <= 0).length;
+
+    // 침공 종료 판정 (모든 웨이브 완료 + 적 전멸)
+    if (this.enemies.length === 0 && this.raidWaveIdx >= this.raidTotalWaves) {
       this.raidActive = false;
       this.nextRaidAt = now + RAID_INTERVAL_MS;
-      const rewardGold = 260 + this.raidPhase * 180;
-      const rewardEss = 5 + this.raidPhase * 2;
+      const down = this.raidNpcDown || 0;
+      const mult = down === 0 ? 1.35 : Math.max(0.5, 1 - down * 0.12);
+      const rewardGold = Math.round((300 + this.raidPhase * 200) * mult);
+      const rewardEss = Math.round((6 + this.raidPhase * 2) + (down === 0 ? 3 : 0));
       S.res.gold += rewardGold;
       S.res.essence += rewardEss;
       S.titlePoints = (S.titlePoints || 0) + 10;
       sfx.levelUp();
       this.spawnFireworks(0, -70);
-      this.hooks.onToast?.(`🛡️ [페이즈 ${this.raidPhase}] 침공 격퇴! 골드 +${rewardGold.toLocaleString('ko-KR')}G · 정수 +${rewardEss} · +10P`, 'good');
+      setTimeout(() => this.spawnFireworks(-90, -100), 260);
+      const tag = down === 0 ? '완벽 방어(+35%)!' : `주민 쓰러짐 ${down}명`;
+      this.hooks.onToast?.(`🛡️ [페이즈 ${this.raidPhase}] 격퇴! (${tag}) 골드 +${rewardGold.toLocaleString('ko-KR')}G · 정수 +${rewardEss} · +10P`, 'good');
       this.hooks.onRaidState?.(null);
       this.hooks.onSyncDirty?.();
       this.hooks.onHUD?.();
@@ -2621,12 +2735,15 @@ export class SnowWorld {
       S.res.wood -= lostW;
       S.res.gold -= lostG;
       sfx.error();
-      this.hooks.onToast?.(`방어 실패! 목재 -${lostW} · 골드 -${lostG}G 손실. 무기를 강화해 대비하세요!`, 'bad');
+      this.hooks.onToast?.(`방어 실패! 목재 -${lostW} · 골드 -${lostG}G 손실. 무기를 강화해 주민들을 지켜 주세요!`, 'bad');
       this.hooks.onRaidState?.(null);
       this.hooks.onHUD?.();
     } else {
-      const spec = RAID_PHASES[(this.raidPhase - 1) % RAID_PHASES.length];
-      this.hooks.onRaidState?.({ active: true, phase: this.raidPhase, name: spec.name, left: this.enemies.length, guard: Math.round(this.raidGuard) });
+      this.hooks.onRaidState?.({
+        active: true, phase: this.raidPhase, name: spec.name,
+        left: this.enemies.length, wave: this.raidWaveIdx, totalWaves: this.raidTotalWaves,
+        aliveNpc, totalNpc: this.workers.length, guard: Math.round(this.raidGuard),
+      });
     }
   }
 

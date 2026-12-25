@@ -1257,7 +1257,8 @@ function ensureWorld() {
         if (!b) return;
         if (!st) { if (!world?.rareEvent) { b.classList.add('hidden'); b.onclick = null; } return; }
         b.className = 'top-banner event';
-        b.textContent = `⚔️ [페이즈 ${st.phase}] ${st.name} 침공! 남은 적 ${st.left} · 보호 ${st.guard}%`;
+        const npcInfo = st.totalNpc > 0 ? ` · 주민 ${st.aliveNpc}/${st.totalNpc}` : ` · 보호 ${st.guard}%`;
+        b.textContent = `⚔️ [페이즈 ${st.phase}] 주민 보호! 적 ${st.left} (웨이브 ${st.wave}/${st.totalWaves})${npcInfo}`;
         b.onclick = () => {
           const en = world?.enemies?.[0];
           if (en && world) {
