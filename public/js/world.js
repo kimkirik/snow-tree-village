@@ -1,5 +1,5 @@
 // 설원의 세계수 v2.2 — 반실사 3D 카툰 스프라이트 + 2.5D 물리 모션 + 라벨 충돌 회피 엔진
-import { ZONES, TREE_NAMES, CAMP_INFO, treeCost, zoneCost, bagCapForLevel } from './data.js';
+import { ZONES, TREE_NAMES, CAMP_INFO, TREE_BUILD_SEC, treeCost, zoneCost, bagCapForLevel } from './data.js';
 import { sfx } from './audio.js';
 import { bakeSnowTile, bakePineSprites, bakeOreSprite, bakeGlowSprite } from './sprites.js';
 
@@ -80,6 +80,8 @@ export class SnowWorld {
     this.moveTarget = null;
     this.tapGoal = null;
     this.pineGuideUntil = 0;
+    this.rareEvent = null;
+    this.nextEventAt = performance.now() + 18000;
     this.dropoffGuideUntil = 0;
     this.fullBagToastAt = 0;
     this.lastActionStatus = '';
@@ -345,6 +347,12 @@ export class SnowWorld {
             const dBase = Math.hypot(tr.x - wx, tr.y - wy);
             const md = Math.min(d, dBase);
             if (md < bestD) { bestD = md; picked = { type: 'tree', obj: tr, x: tr.x, y: tr.y, label: '소나무' }; }
+          }
+          if (this.rareEvent && Math.hypot(wx - this.rareEvent.x, wy - (this.rareEvent.y - 24)) < 58) {
+            this.tapGoal = { type: 'event', obj: this.rareEvent, x: this.rareEvent.x, y: this.rareEvent.y, label: this.rareEvent.name };
+            this.moveTarget = { x: this.rareEvent.x, y: this.rareEvent.y + 12 };
+            this.joy.active = false; this.joy.dx = 0; this.joy.dy = 0;
+            return;
           }
           if (!picked) {
             let od = 50;
@@ -624,6 +632,7 @@ export class SnowWorld {
       this.handleZones(S, dt);
       this.updateWorkers(S, dt, rt);
       this.updateBuildingTasks(S, now, dt);
+      this.updateRareEvent(S, dt, now);
       if (this.treePulse > 0) this.treePulse = Math.max(0, this.treePulse - dt * 2.0);
       if (this.hooks.onCampMeet) {
         for (const [cid, cinfo] of Object.entries(CAMP_INFO)) {
@@ -793,27 +802,35 @@ export class SnowWorld {
     if (!tgt || !tgt.obj || tgt.obj.dead) return;
     const { obj: best, kind } = tgt;
     const dmg = this.axePower(S);
-    best.hp -= dmg; best.wobble = 1; p.squash = 1;
-    this.hitstop = 0.048;
-    this.cam.shake = Math.max(this.cam.shake, 3.2);
+    const critChance = Math.min(0.45, 0.14 + (S.upg?.axe || 0) * 0.015);
+    const isCrit = Math.random() < critChance;
+    const hitDmg = isCrit ? Math.round(dmg * 1.8) : dmg;
+    const mult = isCrit ? 2 : 1;
+    best.hp -= hitDmg; best.wobble = isCrit ? 1.45 : 1; p.squash = isCrit ? 1.3 : 1;
+    this.hitstop = isCrit ? 0.068 : 0.048;
+    this.cam.shake = Math.max(this.cam.shake, isCrit ? 5.8 : 3.2);
+    if (isCrit) {
+      this.spawnParticles(best.x, best.y - 30, '#ffe066', 14, 155, 'spark');
+      this.addFloater(best.x, best.y - 68, '★ 크리티컬! ×2', '#ffd84d');
+    }
 
     if (kind === 'tree') {
       sfx.chop();
-      const prevHp = best.hp + dmg;
+      const prevHp = best.hp + hitDmg;
       this.spawnParticles(best.x, best.y - 24, '#d99a5b', 7, 92, 'chip');
       this.spawnParticles(best.x, best.y - 36, '#f4f9ff', 6, 75, 'dot');
       if (best.hp <= 0) {
-        const dropAmt = Math.max(1, Math.round(prevHp));
+        const dropAmt = Math.max(1, Math.round(prevHp)) * mult;
         best.dead = true; best.respawn = 12; sfx.timber(); this.cam.shake = 4.5;
         if (this.tapGoal?.obj === best) this.tapGoal = null;
         this.spawnParticles(best.x, best.y - 28, '#3d8267', 14, 115, 'chip');
         this.spawnDrop(best.x, best.y, 'wood', dropAmt);
-        this.addFloater(best.x, best.y - 54, `+${dropAmt} 통나무 (완료!)`, '#f2c480');
+        this.addFloater(best.x, best.y - 54, `+${dropAmt} 통나무${isCrit ? ' (크리!)' : ' (완료!)'}`, '#f2c480');
         S.stats.treesChopped = (S.stats.treesChopped || 0) + 1;
         this.hooks.onAch();
       } else {
-        this.spawnDrop(best.x, best.y, 'wood', 1);
-        this.addFloater(best.x, best.y - 46, '+1 목재', '#ffe599');
+        this.spawnDrop(best.x, best.y, 'wood', mult);
+        this.addFloater(best.x, best.y - 46, `+${mult} 목재${isCrit ? ' ★' : ''}`, '#ffe599');
       }
     } else if (kind === 'animal') {
       sfx.hunt();
@@ -821,9 +838,9 @@ export class SnowWorld {
       this.spawnParticles(best.x, best.y - 16, '#ffe082', 5, 95, 'spark');
       if (best.hp <= 0) {
         best.dead = true; best.respawn = 16; this.cam.shake = 4.5;
-        const cnt = best.kind === 'boar' ? 4 : 3;
+        const cnt = (best.kind === 'boar' ? 4 : 3) * mult;
         this.spawnDrop(best.x, best.y, 'meat', cnt);
-        this.addFloater(best.x, best.y - 42, `+${cnt} 고기`, '#ff9486');
+        this.addFloater(best.x, best.y - 42, `+${cnt} 고기${isCrit ? ' ★' : ''}`, '#ff9486');
         S.stats.hunted = (S.stats.hunted || 0) + 1;
         this.hooks.onAch();
       }
@@ -833,9 +850,9 @@ export class SnowWorld {
       this.spawnParticles(best.x, best.y - 14, '#ffe478', 5, 105, 'spark');
       if (best.hp <= 0) {
         best.dead = true; best.respawn = 20; this.cam.shake = 4.5;
-        this.spawnDrop(best.x, best.y, 'ore', 2);
-        this.spawnDrop(best.x, best.y, 'essence', 1);
-        this.addFloater(best.x, best.y - 42, '+2 광석 · +1 정수', '#b8ecff');
+        this.spawnDrop(best.x, best.y, 'ore', 2 * mult);
+        this.spawnDrop(best.x, best.y, 'essence', mult);
+        this.addFloater(best.x, best.y - 42, `+${2 * mult} 광석 · +${mult} 정수${isCrit ? ' ★' : ''}`, '#b8ecff');
       }
     }
   }
@@ -1002,11 +1019,17 @@ export class SnowWorld {
           S.tree = task.targetLv;
           S.treeProg = {};
           this.treePulse = 1.0;
+          const bonusGold = Math.max(100, Math.round(S.tree * 140 + (S.res.gold || 0) * 0.06));
+          const bonusEss = 6 + S.tree * 3;
+          S.res.gold += bonusGold;
+          S.res.essence += bonusEss;
+          S.titlePoints = (S.titlePoints || 0) + 10;
           sfx.levelUp();
-          this.cam.shake = 5;
-          this.spawnParticles(0, -65, '#ffe066', 34, 175, 'spark');
-          this.addFloater(0, -110, `세계수 Lv.${S.tree} ${TREE_NAMES[S.tree]}!`, '#ffd84d');
-          this.hooks.onToast(`세계수 Lv.${S.tree} (${TREE_NAMES[S.tree]}) 성장 완료!`, 'good');
+          this.cam.shake = 6.5;
+          this.spawnFireworks(0, -80);
+          this.addFloater(0, -112, `세계수 Lv.${S.tree} ${TREE_NAMES[S.tree]}!`, '#ffd84d');
+          this.hooks.onTreeLevelUp?.(S.tree, bonusGold, bonusEss);
+          this.hooks.onToast(`세계수 Lv.${S.tree} (${TREE_NAMES[S.tree]}) 성장 완료! (+${bonusGold.toLocaleString('ko-KR')}G · 정수 +${bonusEss})`, 'good');
         } else {
           const z = ZONES.find((item) => item.id === id);
           S.fac[id] = task.targetLv;
@@ -1069,12 +1092,14 @@ export class SnowWorld {
     const allDone = Object.entries(cost).every(([k, v]) => v <= 0 || (prog[k] || 0) >= v);
 
     if (allDone) {
-      S.buildingTasks.worldtree = { id: 'worldtree', name: '세계수', targetLv: S.tree + 1, startedAt: Date.now(), durationMs: 5000 };
+      const baseSec = TREE_BUILD_SEC[S.tree] || 15;
+      const durSec = Math.max(4, Math.round(baseSec * Math.pow(0.9, S.upg?.workers || 0)));
+      S.buildingTasks.worldtree = { id: 'worldtree', name: '세계수', targetLv: S.tree + 1, startedAt: Date.now(), durationMs: durSec * 1000 };
       sfx.upgrade();
       this.spawnParticles(0, -55, '#ffe066', 18, 120, 'spark');
       this.addFloater(0, -104, `세계수 Lv.${S.tree + 1} 성장 공사 중!`, '#ffd84d');
       const detail = spentParts.length ? ` · ${spentParts.join(' · ')}` : '';
-      this.hooks.onToast(`세계수 Lv.${S.tree + 1} 성장을 시작했어요! (5초 후 완료${detail})`, 'good');
+      this.hooks.onToast(`세계수 Lv.${S.tree + 1} 성장을 시작했어요! (${durSec}초 후 완료${detail})`, 'good');
     } else {
       sfx.upgrade();
       this.spawnParticles(0, -55, '#ffe066', 14, 110, 'spark');
@@ -1107,11 +1132,12 @@ export class SnowWorld {
       if (k === 'wood' && v > 0) this.hooks.onResChange?.('wood', -v, `${z.name} Lv.${lv + 1} 공사 시작`);
     }
     S.bag = [...p.bag];
-    S.buildingTasks[zoneId] = { id: zoneId, name: z.name, targetLv: lv + 1, startedAt: Date.now(), durationMs: 5000 };
+    const durSec = Math.max(4, Math.round((5 + lv * 3) * Math.pow(0.9, S.upg?.workers || 0)));
+    S.buildingTasks[zoneId] = { id: zoneId, name: z.name, targetLv: lv + 1, startedAt: Date.now(), durationMs: durSec * 1000 };
     sfx.chop();
     this.spawnParticles(z.x, z.y - 26, '#ffe599', 14, 95, 'spark');
     this.addFloater(z.x, z.y - 62, `${z.name} 공사 시작!`, '#ffe599');
-    this.hooks.onToast(`${z.name} Lv.${lv + 1} 공사를 시작했어요! (5초 후 완공 · 완료 전 추가 바치기 불가)`, 'good');
+    this.hooks.onToast(`${z.name} Lv.${lv + 1} 공사를 시작했어요! (${durSec}초 후 완공 · 완료 전 추가 바치기 불가)`, 'good');
     this.hooks.onHUD();
     return true;
   }
@@ -1288,6 +1314,7 @@ export class SnowWorld {
     }
     if (!visit && !demo) for (const w of this.workers) drawList.push({ y: w.y, fn: () => this.drawWorker(ctx, w, atm) });
     for (const pt of this.pets) drawList.push({ y: pt.y, fn: () => this.drawPet(ctx, pt, atm) });
+    if (this.rareEvent && !visit && !demo) drawList.push({ y: this.rareEvent.y, fn: () => this.drawRareEvent(ctx, this.rareEvent, t, atm) });
     if (!demo) drawList.push({ y: this.player.y, fn: () => this.drawPlayer(ctx, S, visit, atm) });
 
     drawList.sort((a, b) => a.y - b.y);
@@ -2240,6 +2267,151 @@ export class SnowWorld {
     ctx.strokeText(`공사 중 ${Math.round(ratio * 100)}% (${leftSec}s)`, cx, cy - bh * 0.65 - 4);
     ctx.fillStyle = '#ffe599';
     ctx.fillText(`공사 중 ${Math.round(ratio * 100)}% (${leftSec}s)`, cx, cy - bh * 0.65 - 4);
+    ctx.restore();
+  }
+
+  spawnFireworks(x, y) {
+    const colors = ['#ffe066', '#ff8c42', '#7de89c', '#9ce6ff', '#ff9ec8'];
+    for (let i = 0; i < 42; i++) {
+      this.spawnParticles(
+        x + (Math.random() - 0.5) * 60,
+        y + (Math.random() - 0.5) * 40,
+        colors[i % colors.length],
+        1,
+        140 + Math.random() * 140,
+        'spark',
+      );
+    }
+  }
+
+  updateRareEvent(S, dt, now) {
+    if (!S) return;
+    if (!this.rareEvent) {
+      if (now >= (this.nextEventAt || 0)) {
+        const pool = [
+          { kind: 'golden_deer', name: '황금 사슴', speed: 46 },
+          { kind: 'golden_boar', name: '황금 멧돼지', speed: 52 },
+          { kind: 'treasure_sled', name: '보물 썰매', speed: 34 },
+          { kind: 'meteor', name: '떨어지는 별똥별', speed: 0 },
+        ];
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        const ang = Math.random() * Math.PI * 2;
+        const r = pick.kind === 'meteor' ? 150 + Math.random() * 110 : 190 + Math.random() * 120;
+        this.rareEvent = {
+          ...pick,
+          x: Math.max(-360, Math.min(360, Math.cos(ang) * r)),
+          y: Math.max(-180, Math.min(280, Math.sin(ang) * r * 0.72)),
+          tx: (Math.random() - 0.5) * 420,
+          ty: -60 + Math.random() * 240,
+          dir: 1,
+          phase: 0,
+          expiresAt: now + 22000,
+        };
+        sfx.warn();
+        this.spawnFireworks(this.rareEvent.x, this.rareEvent.y - 18);
+        this.hooks.onToast?.(`★ 희귀 이벤트! 「${pick.name}」 출현! (22초 안에 눌러서 잡으세요)`, 'good');
+        this.hooks.onRareEvent?.(this.rareEvent);
+      }
+      return;
+    }
+
+    const ev = this.rareEvent;
+    ev.phase += dt * 7;
+    if (ev.speed > 0) {
+      const dx = ev.tx - ev.x, dy = ev.ty - ev.y, d = Math.hypot(dx, dy);
+      if (d < 18) {
+        ev.tx = Math.max(-380, Math.min(380, (Math.random() - 0.5) * 620));
+        ev.ty = Math.max(-210, Math.min(290, -100 + Math.random() * 320));
+      } else {
+        ev.x += (dx / d) * ev.speed * dt;
+        ev.y += (dy / d) * ev.speed * dt;
+        ev.dir = dx >= 0 ? 1 : -1;
+      }
+    }
+
+    const pd = Math.hypot(this.player.x - ev.x, this.player.y - ev.y);
+    if (pd < 58) {
+      const rewardGold = Math.max(120, Math.round(S.tree * 140 + (S.res.gold || 0) * 0.08));
+      const rewardWood = 6 + S.tree * 2;
+      const rewardMeat = 4 + S.tree;
+      const rewardEss = 3 + Math.floor(S.tree * 0.8);
+      S.res.gold += rewardGold;
+      S.res.wood += rewardWood;
+      S.res.meat += rewardMeat;
+      S.res.essence += rewardEss;
+      S.titlePoints = (S.titlePoints || 0) + 5;
+      sfx.levelUp();
+      this.cam.shake = 6;
+      this.spawnFireworks(ev.x, ev.y - 24);
+      this.addFloater(ev.x, ev.y - 64, `+${rewardGold.toLocaleString('ko-KR')}G · 정수 +${rewardEss}!`, '#ffd84d');
+      this.hooks.onToast?.(`★ ${ev.name} 포획 대박! 골드 +${rewardGold.toLocaleString('ko-KR')}G · 목재 +${rewardWood} · 고기 +${rewardMeat} · 정수 +${rewardEss} · +5P`, 'good');
+      this.rareEvent = null;
+      this.tapGoal = null;
+      this.nextEventAt = now + 48000 + Math.random() * 20000;
+      this.hooks.onRareEvent?.(null);
+      this.hooks.onSyncDirty?.();
+      this.hooks.onHUD?.();
+      return;
+    }
+
+    if (now >= ev.expiresAt) {
+      this.hooks.onToast?.(`${ev.name}이(가) 설원 너머로 사라졌어요.`, 'bad');
+      this.rareEvent = null;
+      if (this.tapGoal?.type === 'event') this.tapGoal = null;
+      this.nextEventAt = now + 45000 + Math.random() * 20000;
+      this.hooks.onRareEvent?.(null);
+    } else {
+      this.hooks.onRareEvent?.(ev);
+    }
+  }
+
+  drawRareEvent(ctx, ev, t, atm) {
+    const leftSec = Math.max(0, Math.ceil((ev.expiresAt - performance.now()) / 1000));
+    const pulse = 1 + Math.sin(t * 9) * 0.14;
+    this.drawShadow(ctx, ev.x, ev.y + 4, 28, 9, atm);
+    ctx.save();
+    ctx.translate(ev.x, ev.y);
+
+    // 반짝이는 황금 후광 링
+    ctx.strokeStyle = 'rgba(255,216,77,0.92)';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(0, 2, 34 * pulse, 16 * pulse, 0, 0, 6.29); ctx.stroke();
+
+    ctx.globalCompositeOperation = 'lighter';
+    const gr = this.glowSprites?.gold;
+    if (gr) ctx.drawImage(gr, -58, -76, 116, 116);
+    ctx.globalCompositeOperation = 'source-over';
+
+    if (ev.kind === 'golden_deer' || ev.kind === 'golden_boar') {
+      const isBoar = ev.kind === 'golden_boar';
+      const sName = isBoar ? 'animal_boar_sheet' : 'animal_deer_sheet';
+      const sheet = this.getSprite(sName);
+      const [cellW, cellH, dw, dh] = isBoar ? [212, 170, 82, 62] : [210, 220, 76, 84];
+      const fIdx = Math.floor(ev.phase % 6);
+      ctx.save(); ctx.scale(ev.dir, 1); ctx.filter = 'sepia(0.85) saturate(2.8) brightness(1.22)';
+      if (sheet) ctx.drawImage(sheet, fIdx * cellW, 0, cellW, cellH, -dw / 2, -dh + 8, dw, dh);
+      ctx.restore();
+    } else if (ev.kind === 'treasure_sled') {
+      const gSp = this.getSprite('item_gold');
+      const eSp = this.getSprite('item_essence');
+      ctx.fillStyle = '#8b542f'; roundRect(ctx, -26, -18, 52, 14, 5); ctx.fill();
+      ctx.strokeStyle = '#ffd84d'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(-30, -2); ctx.quadraticCurveTo(0, 5, 32, -5); ctx.stroke();
+      if (gSp) ctx.drawImage(gSp, -20, -40, 34, 34);
+      if (eSp) ctx.drawImage(eSp, 2, -46, 28, 28);
+    } else {
+      const eSp = this.getSprite('item_essence');
+      const bob = Math.sin(t * 6) * 5;
+      if (eSp) ctx.drawImage(eSp, -26, -54 + bob, 52, 52);
+    }
+
+    ctx.font = '800 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(12,20,46,0.92)';
+    const lbl = `★ ${ev.name} (${leftSec}초)`;
+    ctx.strokeText(lbl, 0, -78);
+    ctx.fillStyle = '#ffd84d';
+    ctx.fillText(lbl, 0, -78);
     ctx.restore();
   }
 

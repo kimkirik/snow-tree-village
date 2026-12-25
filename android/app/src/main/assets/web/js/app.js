@@ -1,5 +1,5 @@
 // 설원의 세계수 — 메인 컨트롤러 (퀘스트 대화창 · 도움말 · 일시정지 · 등짐 유지 · 눈보라 결과)
-import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, ZONES, CAMP_INFO, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, zoneCost, upgCost, bagCapForLevel, BAG_MAX_CAP, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
+import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, TREE_UNLOCKS, ZONES, CAMP_INFO, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, zoneCost, upgCost, bagCapForLevel, BAG_MAX_CAP, formatDuration, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
 import { SnowWorld } from './world.js';
 import { sfx, setMuted, unlock, startWind, stopWind, startBgm, pauseBgm, setBgmTension } from './audio.js';
 import { icon } from './icons.js';
@@ -402,11 +402,12 @@ function renderZonePrompt(zone, nextLv, cost) {
   const task = S.buildingTasks?.[zone.id];
   const taskPct = task ? Math.min(100, Math.round(((Date.now() - task.startedAt) / task.durationMs) * 100)) : 0;
   const taskLeft = task ? Math.max(0, Math.ceil((task.durationMs - (Date.now() - task.startedAt)) / 1000)) : 0;
+  const taskLeftStr = formatDuration(taskLeft);
   const titleSuffix = task ? ` Lv.${task.targetLv} 공사 중 (${taskPct}%)` : (isPlace ? '' : (isTree ? ` Lv.${curLv} → Lv.${nextLv}` : (curLv === 0 ? ' (미건설)' : ` Lv.${curLv} → Lv.${nextLv}`)));
   const actionBtn = isPlace
     ? `<button class="btn primary sm" data-bp="move">이동하기</button>`
     : task
-      ? `<button class="btn primary sm" disabled>공사 중 (${taskLeft}초)</button>`
+      ? `<button class="btn primary sm" disabled>업그레이드 중 (${taskLeftStr})</button>`
       : `<button class="btn primary sm" data-bp="build" ${canAfford ? '' : 'disabled'}>${isTree ? (tp?.readyToGrow ? '성장 시작하기' : '바치기 (성장)') : (curLv === 0 ? '건설 확정하기' : '강화하기')}</button>`;
   const moveBtn = !isPlace && zone.moveTarget ? `<button class="btn sm" data-bp="move">이동</button>` : '';
 
@@ -826,6 +827,15 @@ function loop(now) {
       if (S.fac.lumber > 0) S.res.wood += S.fac.lumber * 0.22;
       if (S.fac.kitchen > 0) S.res.meat += S.fac.kitchen * 0.18;
       if (S.fac.mine > 0) { S.res.ore += S.fac.mine * 0.2; S.res.essence += S.fac.mine * 0.03; }
+      // 자동 화로 장작 유지 (일꾼 1명 이상 또는 눈보라 진행 중, 16°C/20°C 이하 시 목재 1 소모)
+      const autoNeedTemp = rt.blizzard ? 20 : 16;
+      const canAutoStoke = ((S.upg?.workers || 0) >= 1 || rt.blizzard) && S.autoFurnace !== false;
+      if (canAutoStoke && S.furnaceTemp < autoNeedTemp && Math.floor(S.res.wood) >= 1) {
+        S.res.wood -= 1;
+        S.furnaceTemp = Math.min(45, S.furnaceTemp + 12);
+        flashRes('wood', -1, '자동 화로 유지 (+12°C)');
+        world.spawnParticles(0, 74, '#ff9c38', 8, 70, 'spark');
+      }
     }
     // 튜토리얼 화로 체험 전에는 눈보라 대기
     if (!S.tutDone && S.tutStep <= 4 && S.nextBlizzardAt < tnow + 120000) {
@@ -858,7 +868,8 @@ function loop(now) {
         const safeS = Math.round(rt.safeSec), totS = Math.max(1, Math.round(rt.totalSec));
         const maxFT = Math.round(rt.maxFurnaceTemp || S.furnaceTemp), endFT = Math.round(S.furnaceTemp);
         if (ok) {
-          const ess = 8 + S.tree * 3, gold = 50 * S.tree;
+          const ess = 8 + S.tree * 4;
+          const gold = Math.max(120, Math.round(S.tree * 150 + (S.res.gold || 0) * 0.08));
           S.res.essence += ess; S.res.gold += gold; S.titlePoints += 15; S.stats.blizzards++;
           const newly = checkAch();
           const bzAch = newly.some((a) => a.id === 'first_blizzard');
@@ -1088,6 +1099,30 @@ function ensureWorld() {
       onActionStatus: renderActionStatus,
       onZonePrompt: renderZonePrompt,
       onCampClick: openCampInfo,
+      onTreeLevelUp: (lv, bonusGold, bonusEss) => {
+        const unlockText = TREE_UNLOCKS[lv] || '마을 전체 한파 방어력 강화 및 보상 증가';
+        modal(`세계수 Lv.${lv} (${TREE_NAMES[lv]}) 성장!`, `
+          <p class="ok"><b>새로 할 수 있게 된 것:</b> ${esc(unlockText)}</p>
+          <p class="gold">레벨업 보상: 골드 +${bonusGold.toLocaleString('ko-KR')}G · 태양 정수 +${bonusEss} · 칭호 포인트 +10P</p>
+          <p class="small muted">상단 세계수 트래커에서 다음 성장 목표를 확인해 보세요.</p>
+        `);
+      },
+      onRareEvent: (ev) => {
+        if (rt.blizzard || visitData) return;
+        const b = $('#top-banner');
+        if (!b) return;
+        if (!ev) { b.classList.add('hidden'); b.onclick = null; return; }
+        const left = Math.max(0, Math.ceil((ev.expiresAt - performance.now()) / 1000));
+        b.className = 'top-banner';
+        b.style.cursor = 'pointer';
+        b.textContent = `★ ${ev.name} 출현! 눌러서 잡기 (${left}초)`;
+        b.onclick = () => {
+          if (world?.rareEvent) {
+            world.tapGoal = { type: 'event', obj: world.rareEvent, x: world.rareEvent.x, y: world.rareEvent.y, label: world.rareEvent.name };
+            world.moveTarget = { x: world.rareEvent.x, y: world.rareEvent.y + 12 };
+          }
+        };
+      },
       onCampMeet: handleCampMeet,
       onLoadingChange: (loading) => $('#loading-pill')?.classList.toggle('hidden', !loading),
     });

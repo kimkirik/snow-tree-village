@@ -120,12 +120,33 @@ export function bagCapForLevel(lv = 0) {
   return BAG_BASE_CAP + clamped * BAG_STEP;
 }
 
+// 세계수 단계별 성장 공사 시간(초) — 일꾼 1명당 10% 단축
+export const TREE_BUILD_SEC = [0, 5, 12, 22, 35, 50, 70, 90, 120, 150, 180];
+export const TREE_UNLOCKS = {
+  2: '주민 최대 +3명 · 시설 최대 Lv.5 · 황금 이벤트 보상 증가',
+  3: '주민 최대 +3명 · 시설 최대 Lv.7 · 희귀 별똥별 보상 상승',
+  4: '주민 최대 +3명 · 시설 최대 Lv.9 · 거대 화로 보온 효율 강화',
+  5: '주민 최대 +3명 · 시설 최대 Lv.11 · 눈보라 생존 칭호 해금',
+  6: '주민 최대 +3명 · 시설 최대 Lv.13 · 교역소 판매 효율 상승',
+  7: '주민 최대 +3명 · 시설 최대 Lv.15 · 신목 전단계 광휘 개방',
+  8: '마을 최대 한파 방어력 강화 · 희귀 이벤트 대박 보상',
+  9: '세계수 최상위 축복 · 대량 태양 정수 생산 보너스',
+  10: '「만년 신목」 완성! 설원 최강 마을 영예 해금',
+};
+
+export function formatDuration(sec) {
+  const s = Math.max(0, Math.ceil(sec || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
 // 플레이어 장비/능력 업그레이드 (골드로 구매)
 export const UPGRADES = [
-  { id: 'axe', name: '강철 도끼 & 창', desc: '벌목·사냥·채광 데미지 증가', max: 15, baseGold: 25, mult: 1.55 },
-  { id: 'bag', name: '등짐 가방', desc: '한 번에 들고 나를 수 있는 최대 수량 +5', max: BAG_MAX_LV, baseGold: 30, mult: 1.5 },
-  { id: 'speed', name: '설원 설피(부츠)', desc: '캐릭터 이동 속도 증가', max: 10, baseGold: 35, mult: 1.6 },
-  { id: 'workers', name: '일꾼 고용', desc: '직접 뛰어다니며 벌목·사냥하는 AI 일꾼 +1', max: 8, baseGold: 60, mult: 1.75 },
+  { id: 'axe', name: '강철 도끼 & 창', desc: '벌목·사냥·채광 데미지 +10%/단계 · 크리티컬 +1.5%/단계', max: 15, baseGold: 35, mult: 1.65 },
+  { id: 'bag', name: '등짐 가방', desc: '한 번에 들고 나를 수 있는 최대 수량 +5칸', max: BAG_MAX_LV, baseGold: 30, mult: 1.55 },
+  { id: 'speed', name: '설원 설피(부츠)', desc: '캐릭터 이동 속도 +8%/단계', max: 10, baseGold: 40, mult: 1.65 },
+  { id: 'workers', name: '일꾼 고용', desc: '자동 채집·납품 일꾼 +1명 · 공사 시간 -10%/명', max: 8, baseGold: 75, mult: 1.8 },
 ];
 export function upgCost(id, lv) {
   const u = UPGRADES.find((x) => x.id === id);
