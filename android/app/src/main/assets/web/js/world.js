@@ -1,5 +1,5 @@
 // 설원의 세계수 v2.2 — 반실사 3D 카툰 스프라이트 + 2.5D 물리 모션 + 라벨 충돌 회피 엔진
-import { ZONES, TREE_NAMES, treeCost, zoneCost, bagCapForLevel } from './data.js';
+import { ZONES, TREE_NAMES, CAMP_INFO, treeCost, zoneCost, bagCapForLevel } from './data.js';
 import { sfx } from './audio.js';
 import { bakeSnowTile, bakePineSprites, bakeOreSprite, bakeGlowSprite } from './sprites.js';
 
@@ -311,11 +311,27 @@ export class SnowWorld {
             this.tapGoal = picked;
             this.moveTarget = { x: picked.x, y: picked.y + 18 };
           } else {
-            this.tapGoal = null;
-            this.moveTarget = {
-              x: Math.max(-MAP_W + 24, Math.min(MAP_W - 24, wx)),
-              y: Math.max(-MAP_H + 24, Math.min(SEA_Y + 34, wy)),
-            };
+            let campHit = null;
+            if (Math.hypot(wx - 0, wy + 55) < 72 || Math.hypot(wx - 0, wy - 10) < 48) campHit = 'worldtree';
+            if (!campHit) {
+              for (const z of ZONES) {
+                if (Math.hypot(wx - z.x, wy - (z.y - 25)) < 60) { campHit = z.id; break; }
+              }
+            }
+            if (!campHit && Math.hypot(wx + 430, wy - 145) < 62) campHit = 'greenhouse';
+            if (!campHit && this.piers.some((pr) => Math.hypot(wx - pr.x, wy - (pr.y + 10)) < 46)) campHit = 'fishing';
+            if (campHit) {
+              this.tapGoal = null;
+              this.moveTarget = null;
+              this.hooks.onCampClick?.(campHit);
+              this.hooks.onCampMeet?.(campHit);
+            } else {
+              this.tapGoal = null;
+              this.moveTarget = {
+                x: Math.max(-MAP_W + 24, Math.min(MAP_W - 24, wx)),
+                y: Math.max(-MAP_H + 24, Math.min(SEA_Y + 34, wy)),
+              };
+            }
           }
         }
         this.joy.active = false; this.joy.dx = 0; this.joy.dy = 0;
@@ -545,6 +561,13 @@ export class SnowWorld {
       this.handleZones(S, dt);
       this.updateWorkers(S, dt, rt);
       if (this.treePulse > 0) this.treePulse = Math.max(0, this.treePulse - dt * 2.0);
+      if (this.hooks.onCampMeet) {
+        for (const [cid, cinfo] of Object.entries(CAMP_INFO)) {
+          if (Math.hypot(p.x - cinfo.x, p.y - cinfo.y) < 88) {
+            this.hooks.onCampMeet(cid);
+          }
+        }
+      }
       let status = '';
       if (this.tapGoal) {
         if (this.tapGoal.obj?.dead) {
@@ -1554,6 +1577,7 @@ export class SnowWorld {
       ctx.fillStyle = '#2d180a'; ctx.font = '800 9px system-ui,sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(z.name, 0, -26);
       ctx.restore();
+      this.queueLabel(z.x, z.y - 46, z.name, '미건설', 2, '#ffe599');
       return;
     }
 
@@ -1615,6 +1639,7 @@ export class SnowWorld {
     const h = w * (sp.naturalHeight / sp.naturalWidth);
     const cached = this.getScaledSprite('greenhouse', w, h) || sp;
     ctx.drawImage(cached, x - w / 2, y - h + 14, w, h);
+    this.queueLabel(x, y - h + 6, '온실 농장', '밭 밟아 수확', 2, '#9ef5c0');
   }
 
   // ---------- 소나무 (높이 약 145px, 0.88~1.15 랜덤 스케일, 좌우 반전, wobble 유지) ----------

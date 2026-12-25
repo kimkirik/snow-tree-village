@@ -1,5 +1,5 @@
 // 설원의 세계수 — 메인 컨트롤러 (퀘스트 대화창 · 도움말 · 일시정지 · 등짐 유지 · 눈보라 결과)
-import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, ZONES, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, upgCost, bagCapForLevel, BAG_MAX_CAP, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
+import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, ZONES, CAMP_INFO, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, zoneCost, upgCost, bagCapForLevel, BAG_MAX_CAP, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
 import { SnowWorld } from './world.js';
 import { sfx, setMuted, unlock, startWind, stopWind, startBgm, pauseBgm, setBgmTension } from './audio.js';
 import { icon } from './icons.js';
@@ -70,6 +70,7 @@ function newState(nickname, villageName) {
     tutStep: 0,
     tutDone: false,
     tutChopStart: 0,
+    seenCamps: {},
     stats: { treesChopped: 0, hunted: 0, harvested: 0, seaCaught: 0, trades: 0, goldEarned: 0, blizzards: 0, heartsSent: 0, heartsReceived: 0, comments: 0, bestRank: 0 },
     achievements: {},
     style: { sky: 'aurora', light: 'gold', decor: [] },
@@ -314,6 +315,58 @@ function renderActionStatus(text) {
   }
 }
 
+function campGiveLine(campId, costEntries) {
+  if (costEntries && costEntries.length) {
+    return costEntries.map(([k, v]) => {
+      const have = Math.floor(S.res[k] || 0);
+      const ok = have >= v;
+      return `<span style="color:${ok ? '#9ef5c0' : '#ff9c9c'}">${RES[k]?.name || k} ${v}개 (보유 ${have}개)</span>`;
+    }).join(' · ');
+  }
+  return esc(CAMP_INFO[campId]?.give || '별도 소모 없음');
+}
+
+function handleCampMeet(campId) {
+  if (!S || !CAMP_INFO[campId]) return;
+  if (!S.seenCamps) S.seenCamps = {};
+  if (S.seenCamps[campId]) return;
+  S.seenCamps[campId] = true;
+  saveState();
+  toast(CAMP_INFO[campId].intro, 'good');
+}
+
+function openCampInfo(campId) {
+  if (!S || !CAMP_INFO[campId]) return;
+  const info = CAMP_INFO[campId];
+  sfx.click();
+  if (campId === 'worldtree') {
+    const cost = S.tree < 10 ? treeCost(S.tree) : {};
+    const prog = S.treeProg || {};
+    const rem = {};
+    let totNeed = 0, curDone = 0, addNow = 0;
+    for (const [k, v] of Object.entries(cost)) {
+      if (v <= 0) continue;
+      totNeed += v;
+      const done = Math.min(v, prog[k] || 0);
+      curDone += done;
+      const left = Math.max(0, v - done);
+      if (left > 0) { rem[k] = left; addNow += Math.min(left, Math.floor(S.res[k] || 0)); }
+    }
+    const curPct = Math.round((curDone / Math.max(1, totNeed)) * 100);
+    const nextPct = Math.round(((curDone + addNow) / Math.max(1, totNeed)) * 100);
+    renderZonePrompt({ id: 'worldtree', name: '세계수', treePreview: { curPct, nextPct, deltaPct: nextPct - curPct, addNow }, moveTarget: { x: 0, y: 46 } }, S.tree + 1, rem);
+    return;
+  }
+  const z = ZONES.find((item) => item.id === campId);
+  if (z) {
+    const lv = S.fac[z.id] || 0;
+    const cost = zoneCost(z.id, lv);
+    renderZonePrompt({ ...z, moveTarget: { x: z.x, y: z.y + (z.id === 'market' ? -44 : 44) } }, lv + 1, cost);
+    return;
+  }
+  renderZonePrompt({ id: campId, name: info.name, isPlace: true, moveTarget: { x: info.x, y: info.y } }, 1, {});
+}
+
 function renderZonePrompt(zone, nextLv, cost) {
   const el = $('#build-prompt');
   if (!el) return;
@@ -322,58 +375,88 @@ function renderZonePrompt(zone, nextLv, cost) {
     el.innerHTML = '';
     return;
   }
+  const info = CAMP_INFO[zone.id] || {};
   const isTree = zone.id === 'worldtree';
+  const isPlace = !!zone.isPlace;
   const entries = Object.entries(cost || {}).filter(([, v]) => v > 0);
   const tp = zone.treePreview;
-  const canAfford = isTree ? (tp ? tp.addNow > 0 : false) : entries.every(([k, v]) => Math.floor(S.res[k] || 0) >= v);
-  const costText = entries.length ? entries.map(([k, v]) => {
-    const have = Math.floor(S.res[k] || 0);
-    const ok = have >= v;
-    return `<span style="color:${ok ? '#9ef5c0' : '#ff9c9c'}">${RES[k]?.name || k} ${have}/${v}</span>`;
-  }).join(' · ') : '추가 자원 불필요';
+  const canAfford = isTree ? (tp ? tp.addNow > 0 : false) : (!isPlace && entries.every(([k, v]) => Math.floor(S.res[k] || 0) >= v));
+  const giveHtml = campGiveLine(zone.id, entries);
   const treeGaugeLine = isTree && tp
-    ? `<div class="build-prompt-cost" style="color:#ffe599">세계수 성장 게이지: <b>${tp.curPct}% → ${tp.nextPct}%</b> (+${tp.deltaPct}%) · 바치면 자원이 소모됩니다</div>`
+    ? `<div class="build-prompt-cost" style="color:#ffe599">성장 게이지: <b>${tp.curPct}% → ${tp.nextPct}%</b> (+${tp.deltaPct}%)</div>`
     : '';
+  const curLv = isTree ? S.tree : (S.fac[zone.id] || 0);
+  const titleSuffix = isPlace ? '' : (isTree ? ` Lv.${curLv} → Lv.${nextLv}` : (curLv === 0 ? ' (미건설)' : ` Lv.${curLv} → Lv.${nextLv}`));
+  const actionBtn = isPlace
+    ? `<button class="btn primary sm" data-bp="move">이동하기</button>`
+    : `<button class="btn primary sm" data-bp="build" ${canAfford ? '' : 'disabled'}>${isTree ? '바치기 (성장)' : (curLv === 0 ? '건설하기' : '강화하기')}</button>`;
+  const moveBtn = !isPlace && zone.moveTarget ? `<button class="btn sm" data-bp="move">이동</button>` : '';
+
   el.innerHTML = `
     <div class="build-prompt-head">
-      <span>${esc(zone.name)} Lv.${nextLv} ${isTree ? '성장 바치기 (소모)' : '건설'}</span>
-      <span class="small muted">${canAfford ? (isTree ? '바치기 가능' : '건설 가능') : '자원 부족'}</span>
+      <span>${esc(zone.name)}${titleSuffix}</span>
+      <span class="small muted">${isPlace ? '시설 안내' : (canAfford ? (isTree ? '바치기 가능' : '건설 가능') : '자원 부족')}</span>
     </div>
+    <div class="build-prompt-cost"><b>1. 하는 일:</b> ${esc(info.role || zone.desc || '')}</div>
+    <div class="build-prompt-cost"><b>2. 갖다줄 것:</b> ${giveHtml}</div>
+    <div class="build-prompt-cost"><b>3. 받는 것:</b> ${esc(info.get || '')}</div>
     ${treeGaugeLine}
-    <div class="build-prompt-cost">필요 자원: ${costText}</div>
     <div class="build-prompt-btns">
       <button class="btn sm" data-bp="cancel">닫기</button>
-      <button class="btn primary sm" data-bp="build" ${canAfford ? '' : 'disabled'}>${isTree ? '바치기 (성장)' : '건설하기'}</button>
+      ${moveBtn}
+      ${actionBtn}
     </div>`;
   el.classList.remove('hidden');
   el.querySelector('[data-bp="cancel"]').onclick = () => {
     el.classList.add('hidden');
   };
-  el.querySelector('[data-bp="build"]').onclick = () => {
-    if (!world) return;
-    const ok = isTree ? world.confirmTreeUpgrade(S) : world.confirmZoneBuild(S, zone.id);
-    if (ok) {
+  const mv = el.querySelector('[data-bp="move"]');
+  if (mv && zone.moveTarget && world) {
+    mv.onclick = () => {
+      world.tapGoal = null;
+      world.moveTarget = { ...zone.moveTarget };
       el.classList.add('hidden');
-      saveState();
-    }
-  };
+      toast(`${zone.name}(으)로 이동합니다.`);
+    };
+  }
+  const bd = el.querySelector('[data-bp="build"]');
+  if (bd) {
+    bd.onclick = () => {
+      if (!world) return;
+      const ok = isTree ? world.confirmTreeUpgrade(S) : world.confirmZoneBuild(S, zone.id);
+      if (ok) {
+        el.classList.add('hidden');
+        saveState();
+      }
+    };
+  }
 }
 
 // ---------- 도움말 & 일시정지 모달 ----------
 function openHelp() {
   sfx.click();
-  modal('도움말 · 조작 및 자원 안내', `
+  const campRows = Object.values(CAMP_INFO).map((c) => `
+    <div class="card" style="padding:8px 10px;gap:3px">
+      <b style="color:#ffe599">${esc(c.name)}</b>
+      <div class="small"><b>하는 일:</b> ${esc(c.role)}</div>
+      <div class="small muted"><b>갖다줄 것:</b> ${esc(c.give)}</div>
+      <div class="small" style="color:#9ef5c0"><b>받는 것:</b> ${esc(c.get)}</div>
+    </div>
+  `).join('');
+  modal('도움말 · 캠프 및 조작 안내', `
     <div class="help-table">
-      <div class="help-row"><b>조작법</b><span>소나무·자원 터치 이동 · 드래그 조이스틱 · WASD</span></div>
+      <div class="help-row"><b>조작법</b><span>소나무·자원·캠프 터치 · 드래그 조이스틱 · WASD</span></div>
       <div class="help-row"><b>내려놓기</b><span>등짐이 차면 교역소(판매)나 세계수(성장)로 이동</span></div>
-      <div class="help-row"><b>목재</b><span>소나무 벌목 · AI 일꾼 채집</span></div>
+      <div class="help-row"><b>목재</b><span>소나무 벌목 · 벌목 캠프 · AI 일꾼 채집</span></div>
       <div class="help-row"><b>고기</b><span>순록·멧돼지 사냥 · 사냥꾼 주방</span></div>
       <div class="help-row"><b>작물</b><span>서남쪽 온실 농장 밭 밟아 수확</span></div>
       <div class="help-row"><b>생선·조개</b><span>남쪽 얼음 낚시터 · 해변 갯벌 해루질</span></div>
       <div class="help-row"><b>골드(G)</b><span>교역소 자원 판매 · 퀘스트 보상</span></div>
-      <div class="help-row"><b>태양 정수</b><span>수정 광맥 채광 · 이웃 온기 · 눈보라 생존</span></div>
+      <div class="help-row"><b>태양 정수</b><span>수정 광맥 채광 · 수정 채광소 · 눈보라 생존</span></div>
       <div class="help-row"><b>칭호 P</b><span>업적 달성 · 눈보라 생존 · 퀘스트 보상</span></div>
     </div>
+    <b style="color:#ffe599;font-size:14px">캠프 · 건물 목록 (하는 일 / 갖다줄 것 / 받는 것)</b>
+    <div style="display:flex;flex-direction:column;gap:6px">${campRows}</div>
     <button class="btn primary wide" id="help-replay">퀘스트 안내 다시보기</button>
   `, [{ label: '닫기' }]);
   const rb = $('#help-replay');
@@ -980,6 +1063,8 @@ function ensureWorld() {
       onResChange: flashRes,
       onActionStatus: renderActionStatus,
       onZonePrompt: renderZonePrompt,
+      onCampClick: openCampInfo,
+      onCampMeet: handleCampMeet,
       onLoadingChange: (loading) => $('#loading-pill')?.classList.toggle('hidden', !loading),
     });
   }
