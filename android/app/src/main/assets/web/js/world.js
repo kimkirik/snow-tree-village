@@ -8,6 +8,7 @@ const MAP_H = 540;
 const SEA_Y = 390;
 
 const SPRITE_NAMES = [
+  'snow_tile', 'sea_tile',
   'hero_sheet', 'hero_idle', 'hero_walk', 'hero_attack',
   'pine', 'worldtree',
   'bld_furnace', 'bld_market', 'bld_lumber', 'bld_kitchen', 'bld_housing', 'bld_mine',
@@ -27,6 +28,7 @@ const LIGHT_PAL = {
 };
 
 const CORE_SPRITES = [
+  'snow_tile', 'sea_tile',
   'hero_sheet', 'hero_idle', 'hero_walk', 'hero_attack',
   'pine', 'worldtree',
   'bld_furnace', 'bld_market',
@@ -160,6 +162,7 @@ export class SnowWorld {
   rebuildCaches() {
     this.spriteCache = {};
     this.snowPatterns = {};
+    this.seaPattern = null;
     this.pineSprites = bakePineSprites();
     this.oreSprite = bakeOreSprite();
     this.glowSprites = {
@@ -177,11 +180,24 @@ export class SnowWorld {
   }
 
   getSnowPattern(theme) {
+    const img = this.getSprite('snow_tile');
+    if (img && (!this.snowPatterns[theme] || !this.snowPatterns[theme]._fromTile)) {
+      const pat = this.ctx.createPattern(img, 'repeat');
+      if (pat) { pat._fromTile = true; this.snowPatterns[theme] = pat; }
+    }
     if (!this.snowPatterns[theme]) {
       const tile = bakeSnowTile(theme);
       this.snowPatterns[theme] = this.ctx.createPattern(tile, 'repeat');
     }
     return this.snowPatterns[theme];
+  }
+
+  getSeaPattern() {
+    const img = this.getSprite('sea_tile');
+    if (img && !this.seaPattern) {
+      this.seaPattern = this.ctx.createPattern(img, 'repeat');
+    }
+    return this.seaPattern;
   }
 
   initField() {
@@ -1877,9 +1893,15 @@ export class SnowWorld {
   }
 
   drawFarmAndSea(ctx, t) {
-    const seaGrad = ctx.createLinearGradient(0, SEA_Y, 0, MAP_H + 140);
-    seaGrad.addColorStop(0, '#3b82b8'); seaGrad.addColorStop(0.45, '#1d5285'); seaGrad.addColorStop(1, '#0e2d52');
-    ctx.fillStyle = seaGrad; ctx.fillRect(-MAP_W - 120, SEA_Y, (MAP_W + 120) * 2, 260);
+    const seaPat = this.getSeaPattern();
+    if (seaPat) {
+      ctx.fillStyle = seaPat;
+      ctx.fillRect(-MAP_W - 120, SEA_Y, (MAP_W + 120) * 2, 260);
+    } else {
+      const seaGrad = ctx.createLinearGradient(0, SEA_Y, 0, MAP_H + 140);
+      seaGrad.addColorStop(0, '#3b82b8'); seaGrad.addColorStop(0.45, '#1d5285'); seaGrad.addColorStop(1, '#0e2d52');
+      ctx.fillStyle = seaGrad; ctx.fillRect(-MAP_W - 120, SEA_Y, (MAP_W + 120) * 2, 260);
+    }
 
     ctx.fillStyle = 'rgba(210, 224, 240, 0.75)';
     ctx.beginPath(); ctx.moveTo(-MAP_W - 120, SEA_Y - 18);

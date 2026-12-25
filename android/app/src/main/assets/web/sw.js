@@ -1,4 +1,4 @@
-const CACHE = 'stv-v15';
+const CACHE = 'stv-v16';
 const ASSETS = [
   './',
   './index.html',
@@ -14,6 +14,8 @@ const ASSETS = [
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './sprites/snow_tile.webp',
+  './sprites/sea_tile.webp',
   './sprites/hero_sheet.webp',
   './sprites/hero_idle.webp',
   './sprites/hero_walk.webp',
