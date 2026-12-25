@@ -166,8 +166,10 @@ export class SnowWorld {
     const img = this.getSprite(name);
     if (!img) return null;
     const mult = 2.0;
-    const tw = Math.min(img.naturalWidth, Math.max(16, Math.round(drawW * mult)));
-    const th = Math.min(img.naturalHeight, Math.max(16, Math.round(drawH * mult)));
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    const tw = Math.min(iw, Math.max(16, Math.round(drawW * mult)));
+    const th = Math.min(ih, Math.max(16, Math.round(drawH * mult)));
     const key = `${name}:${tw}x${th}`;
     if (this.spriteCache[key]) return this.spriteCache[key];
     const c = document.createElement('canvas');
@@ -200,7 +202,9 @@ export class SnowWorld {
 
   getSprite(name) {
     const img = this.sprites[name];
-    return img && img.complete && img.naturalWidth > 0 ? img : null;
+    if (!img) return null;
+    const w = img.naturalWidth || img.width || 0;
+    return img.complete !== false && w > 0 ? img : null;
   }
 
   // 시트 프레임을 한 번만 오프스크린 캔버스로 미리 슬라이스·축소 캐시 (매 프레임 2688×512 리샘플링 제거!)
@@ -1849,11 +1853,10 @@ export class SnowWorld {
     if (lv <= 0) {
       ctx.save(); ctx.translate(z.x, z.y);
       ctx.fillStyle = '#6c4428'; ctx.fillRect(-3, -24, 6, 24);
-      ctx.fillStyle = '#c48f5a'; roundRect(ctx, -24, -38, 48, 18, 5); ctx.fill();
+      ctx.fillStyle = '#c48f5a'; roundRect(ctx, -28, -38, 56, 18, 5); ctx.fill();
       ctx.fillStyle = '#2d180a'; ctx.font = '800 9px system-ui,sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(z.name, 0, -26);
       ctx.restore();
-      this.queueLabel(z.x, z.y - 46, z.name, '미건설', 2, '#ffe599');
       return;
     }
 

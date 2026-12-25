@@ -56,6 +56,9 @@ export function defringeImage(img) {
     }
     id.data.set(out);
     ctx.putImageData(id, 0, 0);
+    c.complete = true;
+    c.naturalWidth = w;
+    c.naturalHeight = h;
     return c;
   } catch {
     return img;
