@@ -9,8 +9,9 @@ const SEA_Y = 390;
 
 const SPRITE_NAMES = [
   'snow_tile', 'sea_tile',
-  'hero_sheet', 'hero_idle', 'hero_walk', 'hero_attack',
+  'hero_sheet', 'hero_combat_sheet', 'hero_idle', 'hero_walk', 'hero_attack',
   'pine', 'worldtree',
+  'bld_furnace', 'bld_market',
   'bld_furnace', 'bld_market', 'bld_lumber', 'bld_kitchen', 'bld_housing', 'bld_mine',
   'animal_deer_sheet', 'animal_boar_sheet', 'pet_fox_sheet', 'pet_bear_sheet', 'pet_poodle_sheet',
   'animal_deer', 'animal_boar', 'pet_fox', 'pet_bear',
@@ -30,8 +31,9 @@ const LIGHT_PAL = {
 
 const CORE_SPRITES = [
   'snow_tile', 'sea_tile',
-  'hero_sheet', 'hero_idle', 'hero_walk', 'hero_attack',
+  'hero_sheet', 'hero_combat_sheet', 'hero_idle', 'hero_walk', 'hero_attack',
   'pine', 'worldtree',
+  'bld_furnace', 'bld_market',
   'bld_furnace', 'bld_market',
   'animal_deer_sheet', 'animal_deer', 'pet_poodle_sheet',
   'item_wood', 'item_meat', 'item_crop', 'item_fish', 'item_shell', 'item_gold', 'item_ore', 'item_essence',
@@ -888,6 +890,7 @@ export class SnowWorld {
         this.hooks.onAch();
       }
     } else if (kind === 'ore') {
+      p.combatPoseIdx = 0; p.combatPoseT = 0.4;
       sfx.mine();
       this.spawnParticles(best.x, best.y - 14, '#a8ecff', 8, 95, 'spark');
       this.spawnParticles(best.x, best.y - 14, '#ffe478', 5, 105, 'spark');
@@ -2036,6 +2039,20 @@ export class SnowWorld {
       }
     }
 
+    if (p.combatPoseT > 0) p.combatPoseT = Math.max(0, p.combatPoseT - 0.016);
+    const combatSheet = this.getSprite('hero_combat_sheet');
+    if (combatSheet && p.combatPoseT > 0) {
+      const cIdx = Math.max(0, Math.min(3, p.combatPoseIdx || 0));
+      const ch = 92, cw = Math.round(ch * (360 / 320));
+      const cf = this.getSheetFrame(this.heroCombatFrames || (this.heroCombatFrames = {}), 'hero_combat_sheet', 360, 320, cIdx, cw, ch);
+      ctx.translate(0, -hop);
+      ctx.scale(p.dir * sqX, sqY);
+      if (cf) ctx.drawImage(cf, -cw / 2, -ch + 8, cw, ch);
+      else ctx.drawImage(combatSheet, cIdx * 360, 0, 360, 320, -cw / 2, -ch + 8, cw, ch);
+      ctx.restore();
+      return;
+    }
+
     if (sheet) {
       const cellW = 384, cellH = 512;
       const h = 88, w = h * (cellW / cellH);
@@ -2767,13 +2784,21 @@ export class SnowWorld {
       this.raidHitCd = wep.cd;
       p.dir = targetForAtk.x >= p.x ? 1 : -1;
       p.squash = 0.92;
+      // 무기별 액션 스프라이트 (0: 곡괭이/농기구, 1: 창, 2: 활, 3: 총)
+      const poseMap = { stone: 0, tool: 0, spear: 1, bow: 2, gun: 3 };
+      p.combatPoseIdx = poseMap[wep.id] ?? 0;
+      p.combatPoseT = 0.42;
       const dmg = Math.max(16, Math.round(this.axePower(S) * 20 * wep.mult));
       if (wep.ranged) {
         sfx.throwItem();
+        if (wep.bullet) {
+          this.spawnParticles(p.x + p.dir * 32, p.y - 30, '#ffae42', 7, 130, 'spark');
+          this.cam.shake = Math.max(this.cam.shake, 2.5);
+        }
         this.projectiles.push({
-          x: p.x, y: p.y - 26,
+          x: p.x + (wep.bullet ? p.dir * 26 : 0), y: p.y - 28,
           tx: targetForAtk.x, ty: targetForAtk.y - 22,
-          target: targetForAtk, dmg, speed: 520,
+          target: targetForAtk, dmg, speed: wep.bullet ? 780 : 520, isBullet: !!wep.bullet,
         });
       } else {
         this.damageEnemy(S, targetForAtk, dmg, wep.id);
@@ -2908,11 +2933,16 @@ export class SnowWorld {
       ctx.save();
       ctx.translate(pr.x, pr.y);
       ctx.rotate(ang);
-      ctx.strokeStyle = '#ffe599';
-      ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(10, 0); ctx.stroke();
-      ctx.fillStyle = '#ff9c38';
-      ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(6, -4); ctx.lineTo(6, 4); ctx.closePath(); ctx.fill();
+      if (pr.isBullet) {
+        ctx.strokeStyle = '#ffd84d'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(10, 0); ctx.stroke();
+        ctx.fillStyle = '#fff9d6'; ctx.beginPath(); ctx.arc(10, 0, 3.2, 0, 6.29); ctx.fill();
+      } else {
+        ctx.strokeStyle = '#ffe599'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(10, 0); ctx.stroke();
+        ctx.fillStyle = '#ff9c38';
+        ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(6, -4); ctx.lineTo(6, 4); ctx.closePath(); ctx.fill();
+      }
       ctx.restore();
     }
     ctx.restore();

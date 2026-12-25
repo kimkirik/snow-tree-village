@@ -1,4 +1,4 @@
-const CACHE = 'stv-v34';
+const CACHE = 'stv-v35';
 const ASSETS = [
   './',
   './index.html',
@@ -24,6 +24,7 @@ const ASSETS = [
   './sprites/shell_clam_sheet.webp',
   './sprites/sea_fish_sheet.webp',
   './sprites/pet_poodle_sheet.webp',
+  './sprites/hero_combat_sheet.webp',
   './sprites/hero_sheet.webp',
   './sprites/hero_idle.webp',
   './sprites/hero_walk.webp',
