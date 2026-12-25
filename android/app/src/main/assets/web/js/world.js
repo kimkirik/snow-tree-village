@@ -12,11 +12,12 @@ const SPRITE_NAMES = [
   'hero_sheet', 'hero_idle', 'hero_walk', 'hero_attack',
   'pine', 'worldtree',
   'bld_furnace', 'bld_market', 'bld_lumber', 'bld_kitchen', 'bld_housing', 'bld_mine',
+  'animal_deer_sheet', 'animal_boar_sheet', 'pet_fox_sheet', 'pet_bear_sheet',
   'animal_deer', 'animal_boar', 'pet_fox', 'pet_bear',
   'item_wood', 'item_meat', 'item_crop', 'item_fish', 'item_shell', 'item_gold', 'item_ore', 'item_essence',
   'ore_node', 'rock_snow', 'stump', 'greenhouse',
   'crop_sprout', 'crop_mid', 'crop_ripe',
-  'ice_fishing', 'shell_clam', 'shell_crab',
+  'ice_fishing', 'shell_clam_sheet', 'shell_crab_sheet', 'sea_fish_sheet', 'shell_clam', 'shell_crab',
   'worker_sheet', 'worker', 'snowman', 'lantern', 'ice_statue',
 ];
 
@@ -32,7 +33,7 @@ const CORE_SPRITES = [
   'hero_sheet', 'hero_idle', 'hero_walk', 'hero_attack',
   'pine', 'worldtree',
   'bld_furnace', 'bld_market',
-  'animal_deer',
+  'animal_deer_sheet', 'animal_deer',
   'item_wood', 'item_meat', 'item_crop', 'item_fish', 'item_shell', 'item_gold', 'item_ore', 'item_essence',
 ];
 
@@ -187,7 +188,7 @@ export class SnowWorld {
     const mult = 2.0;
     const tw = Math.max(16, Math.round(drawW * mult));
     const th = Math.max(16, Math.round(drawH * mult));
-    const k = `${idx}:${tw}x${th}`;
+    const k = `${keyName}:${idx}:${tw}x${th}`;
     if (cache[k]) return cache[k];
     const sheet = this.getSprite(keyName);
     if (!sheet) return null;
@@ -295,6 +296,18 @@ export class SnowWorld {
       const sx = -450 + i * 100 + (i % 2 ? 15 : -10);
       if (Math.abs(sx) < 140 && Math.abs(sx) > 65) continue;
       this.shells.push({ x: sx, y: SEA_Y - 10 + (i % 3) * 9, alive: true, respawn: 0, kind: i % 2 ? 'clam' : 'crab' });
+    }
+    this.seaFish = [];
+    for (let i = 0; i < 5; i++) {
+      const dir = i % 2 === 0 ? 1 : -1;
+      this.seaFish.push({
+        x: -380 + i * 190,
+        y: SEA_Y + 34 + (i % 3) * 32,
+        dir,
+        speed: 18 + (i % 3) * 7,
+        phase: i * 1.4,
+        scale: 0.85 + (i % 3) * 0.16,
+      });
     }
   }
 
@@ -1869,24 +1882,36 @@ export class SnowWorld {
     ctx.restore();
   }
 
-  // ---------- 동물 (deer 62×82, boar 74×52) ----------
+  // ---------- 동물 (deer 76×84, boar 82×62) ----------
   drawAnimal(ctx, an, atm) {
     const sh = Math.sin(an.wobble * 25) * an.wobble * 4;
-    const hop = an.wait > 0 ? 0 : Math.abs(Math.sin(an.phase)) * 4.5;
-    const sp = this.getSprite(`animal_${an.kind}`);
-    const [dw, dh] = an.kind === 'boar' ? [74, 52] : [62, 82];
+    const moving = !(an.wait > 0);
+    const hop = moving ? Math.abs(Math.sin(an.phase)) * 2.5 : 0;
+    const sheetName = `animal_${an.kind}_sheet`;
+    const sheet = this.getSprite(sheetName);
+    const [dw, dh] = an.kind === 'boar' ? [82, 62] : [76, 84];
 
     this.drawShadow(ctx, an.x, an.y + 3, dw * 0.34, 9, atm);
     ctx.save(); ctx.translate(an.x + sh, an.y - hop); ctx.scale(an.dir, 1);
-    if (sp) {
-      const cached = this.getScaledSprite(`animal_${an.kind}`, dw, dh) || sp;
-      ctx.drawImage(cached, -dw / 2, -dh + 6, dw, dh);
-    } else if (an.kind === 'boar') {
-      ctx.fillStyle = '#6e4c3b'; ctx.beginPath(); ctx.ellipse(0, -10, 15, 10.5, 0, 0, 6.29); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(12, -8); ctx.lineTo(19, -13); ctx.lineTo(14, -4); ctx.fill();
+    if (sheet) {
+      const [cellW, cellH] = an.kind === 'boar' ? [212, 170] : [210, 220];
+      const fIdx = moving ? Math.floor((an.phase * 1.6) % 6 + 6) % 6 : 0;
+      const cache = this.animalFrames || (this.animalFrames = {});
+      const cachedFrame = this.getSheetFrame(cache, sheetName, cellW, cellH, fIdx, dw, dh);
+      if (cachedFrame) ctx.drawImage(cachedFrame, -dw / 2, -dh + 8, dw, dh);
+      else ctx.drawImage(sheet, fIdx * cellW, 0, cellW, cellH, -dw / 2, -dh + 8, dw, dh);
     } else {
-      ctx.fillStyle = '#a87c52'; ctx.beginPath(); ctx.ellipse(0, -12, 14, 8.5, 0, 0, 6.29); ctx.fill();
-      ctx.beginPath(); ctx.arc(11, -21, 6.5, 0, 6.29); ctx.fill();
+      const sp = this.getSprite(`animal_${an.kind}`);
+      if (sp) {
+        const cached = this.getScaledSprite(`animal_${an.kind}`, dw, dh) || sp;
+        ctx.drawImage(cached, -dw / 2, -dh + 6, dw, dh);
+      } else if (an.kind === 'boar') {
+        ctx.fillStyle = '#6e4c3b'; ctx.beginPath(); ctx.ellipse(0, -10, 15, 10.5, 0, 0, 6.29); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(12, -8); ctx.lineTo(19, -13); ctx.lineTo(14, -4); ctx.fill();
+      } else {
+        ctx.fillStyle = '#a87c52'; ctx.beginPath(); ctx.ellipse(0, -12, 14, 8.5, 0, 0, 6.29); ctx.fill();
+        ctx.beginPath(); ctx.arc(11, -21, 6.5, 0, 6.29); ctx.fill();
+      }
     }
     ctx.restore();
     if (an.hp < an.maxHp) this.drawMiniHp(ctx, an.x, an.y - dh, an.hp / an.maxHp);
@@ -1925,25 +1950,37 @@ export class SnowWorld {
     ctx.restore();
   }
 
-  // ---------- 펫 (fox 46×40, bear 58×52) ----------
+  // ---------- 펫 (fox 60×42, bear 68×56) ----------
   drawPet(ctx, pt, atm) {
-    const hop = pt.wait > 0 ? 0 : Math.abs(Math.sin(pt.phase)) * 4.5;
-    const sp = this.getSprite(`pet_${pt.kind}`);
-    const [pw, ph] = pt.kind === 'bear' ? [58, 52] : [46, 40];
+    const moving = !(pt.wait > 0);
+    const hop = moving ? Math.abs(Math.sin(pt.phase)) * 2.5 : 0;
+    const sheetName = `pet_${pt.kind}_sheet`;
+    const sheet = this.getSprite(sheetName);
+    const [pw, ph] = pt.kind === 'bear' ? [68, 56] : [60, 42];
     this.drawShadow(ctx, pt.x, pt.y + 2, pw * 0.3, 7, atm);
     ctx.save(); ctx.translate(pt.x, pt.y - hop); ctx.scale(pt.dir, 1);
-    if (sp) {
-      ctx.drawImage(sp, -pw / 2, -ph + 5, pw, ph);
-    } else if (pt.kind === 'fox') {
-      ctx.fillStyle = '#f8fbff';
-      ctx.beginPath(); ctx.ellipse(-10, -7, 8.5, 4.2, -0.3, 0, 6.29); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(0, -6, 9.5, 5.2, 0, 0, 6.29); ctx.fill();
-      ctx.beginPath(); ctx.arc(8.5, -11, 5.2, 0, 6.29); ctx.fill();
+    if (sheet) {
+      const [cellW, cellH] = pt.kind === 'bear' ? [218, 170] : [222, 150];
+      const fIdx = moving ? Math.floor((pt.phase * 1.8) % 6 + 6) % 6 : 0;
+      const cache = this.petFrames || (this.petFrames = {});
+      const cachedFrame = this.getSheetFrame(cache, sheetName, cellW, cellH, fIdx, pw, ph);
+      if (cachedFrame) ctx.drawImage(cachedFrame, -pw / 2, -ph + 7, pw, ph);
+      else ctx.drawImage(sheet, fIdx * cellW, 0, cellW, cellH, -pw / 2, -ph + 7, pw, ph);
     } else {
-      ctx.fillStyle = '#8a5d3b';
-      ctx.beginPath(); ctx.ellipse(0, -9, 13.5, 9.5, 0, 0, 6.29); ctx.fill();
-      ctx.beginPath(); ctx.arc(10.5, -15, 7.2, 0, 6.29); ctx.fill();
-      ctx.fillStyle = '#e85868'; ctx.fillRect(3, -12, 9.5, 3.2);
+      const sp = this.getSprite(`pet_${pt.kind}`);
+      if (sp) {
+        ctx.drawImage(sp, -pw / 2, -ph + 5, pw, ph);
+      } else if (pt.kind === 'fox') {
+        ctx.fillStyle = '#f8fbff';
+        ctx.beginPath(); ctx.ellipse(-10, -7, 8.5, 4.2, -0.3, 0, 6.29); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(0, -6, 9.5, 5.2, 0, 0, 6.29); ctx.fill();
+        ctx.beginPath(); ctx.arc(8.5, -11, 5.2, 0, 6.29); ctx.fill();
+      } else {
+        ctx.fillStyle = '#8a5d3b';
+        ctx.beginPath(); ctx.ellipse(0, -9, 13.5, 9.5, 0, 0, 6.29); ctx.fill();
+        ctx.beginPath(); ctx.arc(10.5, -15, 7.2, 0, 6.29); ctx.fill();
+        ctx.fillStyle = '#e85868'; ctx.fillRect(3, -12, 9.5, 3.2);
+      }
     }
     ctx.restore();
   }
@@ -2041,19 +2078,53 @@ export class SnowWorld {
       ctx.beginPath(); ctx.ellipse(pr.x, bobY + 3, 8 + (t * 14) % 12, 4 + ((t * 14) % 12) * 0.4, 0, 0, 6.29); ctx.stroke();
     }
 
+    // 바다 속 헤엄치는 물고기 스트립 애니메이션
+    const fSheet = this.getSprite('sea_fish_sheet');
+    if (fSheet && this.seaFish) {
+      const fCache = this.fishFrames || (this.fishFrames = {});
+      for (const sf of this.seaFish) {
+        const fx = ((sf.x + t * sf.speed * sf.dir + 540) % 1080 + 1080) % 1080 - 540;
+        const fy = sf.y + Math.sin(t * 2.1 + sf.phase) * 5;
+        const fIdx = Math.floor((t * 6.5 + sf.phase) % 6 + 6) % 6;
+        const fw = Math.round(34 * sf.scale), fh = Math.round(23 * sf.scale);
+        const cf = this.getSheetFrame(fCache, 'sea_fish_sheet', 129, 88, fIdx, fw, fh);
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        ctx.translate(fx, fy);
+        ctx.scale(sf.dir, 1);
+        if (cf) ctx.drawImage(cf, -fw / 2, -fh / 2, fw, fh);
+        else ctx.drawImage(fSheet, fIdx * 129, 0, 129, 88, -fw / 2, -fh / 2, fw, fh);
+        ctx.restore();
+      }
+    }
+
     for (const sh of this.shells) {
       if (!sh.alive) continue;
       const tw = 0.7 + 0.3 * Math.sin(t * 5 + sh.x);
       ctx.fillStyle = `rgba(255,255,255,${tw * 0.5})`;
       ctx.beginPath(); ctx.ellipse(sh.x, sh.y + 2, 11, 5, 0, 0, 6.29); ctx.fill();
-      const sName = sh.kind === 'crab' ? 'shell_crab' : 'shell_clam';
-      const sImg = this.getSprite(sName);
-      if (sImg) {
-        const sz = 24, w = sz * (sImg.naturalWidth / sImg.naturalHeight);
-        const cached = this.getScaledSprite(sName, w, sz) || sImg;
-        ctx.drawImage(cached, sh.x - w / 2, sh.y - sz / 2 - 2, w, sz);
+      const isCrab = sh.kind === 'crab';
+      const sSheetName = isCrab ? 'shell_crab_sheet' : 'shell_clam_sheet';
+      const sSheet = this.getSprite(sSheetName);
+      if (sSheet) {
+        const sCache = this.shellFrames || (this.shellFrames = {});
+        const [cw, ch, nF, dw, dh] = isCrab ? [160, 112, 4, 34, 24] : [108, 112, 6, 26, 27];
+        const fps = isCrab ? 5.2 : 3.2;
+        const fIdx = Math.floor((t * fps + Math.abs(sh.x) * 0.07) % nF + nF) % nF;
+        const driftX = isCrab ? Math.sin(t * 1.4 + sh.x * 0.05) * 4.5 : 0;
+        const cf = this.getSheetFrame(sCache, sSheetName, cw, ch, fIdx, dw, dh);
+        if (cf) ctx.drawImage(cf, sh.x + driftX - dw / 2, sh.y - dh / 2 - 2, dw, dh);
+        else ctx.drawImage(sSheet, fIdx * cw, 0, cw, ch, sh.x + driftX - dw / 2, sh.y - dh / 2 - 2, dw, dh);
       } else {
-        this.drawItemIcon(ctx, sh.x, sh.y - 2, 'shell', 0.95);
+        const sName = isCrab ? 'shell_crab' : 'shell_clam';
+        const sImg = this.getSprite(sName);
+        if (sImg) {
+          const sz = 24, w = sz * (sImg.naturalWidth / sImg.naturalHeight);
+          const cached = this.getScaledSprite(sName, w, sz) || sImg;
+          ctx.drawImage(cached, sh.x - w / 2, sh.y - sz / 2 - 2, w, sz);
+        } else {
+          this.drawItemIcon(ctx, sh.x, sh.y - 2, 'shell', 0.95);
+        }
       }
     }
 

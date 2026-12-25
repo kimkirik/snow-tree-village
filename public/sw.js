@@ -1,4 +1,4 @@
-const CACHE = 'stv-v19';
+const CACHE = 'stv-v20';
 const ASSETS = [
   './',
   './index.html',
@@ -16,6 +16,13 @@ const ASSETS = [
   './icons/icon-512.png',
   './sprites/snow_tile.webp',
   './sprites/sea_tile.webp',
+  './sprites/animal_deer_sheet.webp',
+  './sprites/animal_boar_sheet.webp',
+  './sprites/pet_fox_sheet.webp',
+  './sprites/pet_bear_sheet.webp',
+  './sprites/shell_crab_sheet.webp',
+  './sprites/shell_clam_sheet.webp',
+  './sprites/sea_fish_sheet.webp',
   './sprites/hero_sheet.webp',
   './sprites/hero_idle.webp',
   './sprites/hero_walk.webp',
