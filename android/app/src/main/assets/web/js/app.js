@@ -168,7 +168,18 @@ function renderQuestUI() {
       if (remM > 0) parts.push(`고기 ${Math.min(remM, Math.floor(S.res.meat))}/${remM}`);
       if (remG > 0) parts.push(`${Math.min(remG, Math.floor(S.res.gold))}/${remG}G`);
       if (remE > 0) parts.push(`정수 ${Math.min(remE, Math.floor(S.res.essence))}/${remE}`);
-      trk.textContent = parts.length ? `목표 Lv.${S.tree + 1}: ${parts.join(' · ')}` : `세계수 Lv.${S.tree + 1} 성장 가능!`;
+      if (parts.length) {
+        trk.textContent = `목표 Lv.${S.tree + 1}: ${parts.join(' · ')}`;
+        trk.style.cursor = 'pointer';
+        trk.onclick = () => { openCampInfo('worldtree'); };
+      } else {
+        trk.textContent = `★ 세계수 Lv.${S.tree + 1} 성장 가능! 눌러서 이동`;
+        trk.style.cursor = 'pointer';
+        trk.onclick = () => {
+          if (world) { world.tapGoal = null; world.moveTarget = { x: 0, y: 46 }; }
+          openCampInfo('worldtree');
+        };
+      }
       trk.classList.remove('hidden');
     } else {
       trk.classList.add('hidden');
@@ -355,7 +366,8 @@ function openCampInfo(campId) {
     }
     const curPct = Math.round((curDone / Math.max(1, totNeed)) * 100);
     const nextPct = Math.round(((curDone + addNow) / Math.max(1, totNeed)) * 100);
-    renderZonePrompt({ id: 'worldtree', name: '세계수', treePreview: { curPct, nextPct, deltaPct: nextPct - curPct, addNow }, moveTarget: { x: 0, y: 46 } }, S.tree + 1, rem);
+    const readyToGrow = S.tree < 10 && Object.keys(rem).length === 0;
+    renderZonePrompt({ id: 'worldtree', name: '세계수', treePreview: { curPct, nextPct, deltaPct: nextPct - curPct, addNow, readyToGrow }, moveTarget: { x: 0, y: 46 } }, S.tree + 1, rem);
     return;
   }
   const z = ZONES.find((item) => item.id === campId);
@@ -381,7 +393,7 @@ function renderZonePrompt(zone, nextLv, cost) {
   const isPlace = !!zone.isPlace;
   const entries = Object.entries(cost || {}).filter(([, v]) => v > 0);
   const tp = zone.treePreview;
-  const canAfford = isTree ? (tp ? tp.addNow > 0 : false) : (!isPlace && entries.every(([k, v]) => Math.floor(S.res[k] || 0) >= v));
+  const canAfford = isTree ? (tp ? (tp.addNow > 0 || !!tp.readyToGrow) : false) : (!isPlace && entries.every(([k, v]) => Math.floor(S.res[k] || 0) >= v));
   const giveHtml = campGiveLine(zone.id, entries);
   const treeGaugeLine = isTree && tp
     ? `<div class="build-prompt-cost" style="color:#ffe599">성장 게이지: <b>${tp.curPct}% → ${tp.nextPct}%</b> (+${tp.deltaPct}%)</div>`
@@ -395,13 +407,13 @@ function renderZonePrompt(zone, nextLv, cost) {
     ? `<button class="btn primary sm" data-bp="move">이동하기</button>`
     : task
       ? `<button class="btn primary sm" disabled>공사 중 (${taskLeft}초)</button>`
-      : `<button class="btn primary sm" data-bp="build" ${canAfford ? '' : 'disabled'}>${isTree ? '바치기 (성장)' : (curLv === 0 ? '건설하기' : '강화하기')}</button>`;
+      : `<button class="btn primary sm" data-bp="build" ${canAfford ? '' : 'disabled'}>${isTree ? (tp?.readyToGrow ? '성장 시작하기' : '바치기 (성장)') : (curLv === 0 ? '건설 확정하기' : '강화하기')}</button>`;
   const moveBtn = !isPlace && zone.moveTarget ? `<button class="btn sm" data-bp="move">이동</button>` : '';
 
   el.innerHTML = `
     <div class="build-prompt-head">
       <span>${esc(zone.name)}${titleSuffix}</span>
-      <span class="small muted">${task ? '완료 후 바치기 가능' : (isPlace ? '시설 안내' : (canAfford ? (isTree ? '바치기 가능' : '건설 가능') : '자원 부족'))}</span>
+      <span class="small muted">${task ? '완료 후 바치기 가능' : (isPlace ? '시설 안내' : (canAfford ? (isTree ? (tp?.readyToGrow ? '성장 가능' : '바치기 가능') : '건설 가능') : '자원 부족'))}</span>
     </div>
     <div class="build-prompt-cost"><b>1. 하는 일:</b> ${esc(info.role || zone.desc || '')}</div>
     <div class="build-prompt-cost"><b>2. 갖다줄 것:</b> ${giveHtml}</div>
@@ -514,7 +526,7 @@ function renderSheet() {
 
   if (activeSheet === 'upgrade') {
     body.innerHTML = `
-      <div class="row-sp"><span class="muted small">골드 획득: 교역소 판매 · 퀘스트</span><span class="pill warm">${icon('gold', 13)} ${fmt(S.res.gold)}G</span></div>
+      <div class="row-sp"><span class="muted small">골드 획득: 교역소 판매 · 퀘스트</span><span class="pill warm">${icon('gold', 13)} ${Math.floor(S.res.gold).toLocaleString('ko-KR')}G</span></div>
       ${UPGRADES.map((u) => {
         const lv = S.upg[u.id] || 0;
         const cost = upgCost(u.id, lv);
@@ -529,7 +541,7 @@ function renderSheet() {
         }
         return `<div class="card"><div class="row-sp">
           <div class="grow"><b>${u.name}</b> <span class="pill">Lv.${lv}/${u.max}</span><div class="small muted">${desc}</div></div>
-          <button class="btn primary sm" data-upg="${u.id}" ${max || S.res.gold < cost ? 'disabled' : ''}>${max ? 'MAX' : `${fmt(cost)}G`}</button>
+          <button class="btn primary sm" data-upg="${u.id}" ${max || S.res.gold < cost ? 'disabled' : ''}>${max ? 'MAX' : `${cost.toLocaleString('ko-KR')}G`}</button>
         </div></div>`;
       }).join('')}
       <h3 style="margin:6px 0 0;font-size:15px;color:#ffe6a8">업적 & 칭호 (${Object.keys(S.achievements).length}/${ACHIEVEMENTS.length})</h3>
@@ -803,7 +815,7 @@ function loop(now) {
   if (S && world) {
     if (typeof S.furnaceTemp !== 'number') S.furnaceTemp = 14;
     const minFurnace = 4 + (S.fac.furnace || 0) * 3;
-    const coolRate = rt.blizzard ? 0.9 : 0.35;
+    const coolRate = rt.blizzard ? 0.28 : 0.12;
     S.furnaceTemp = Math.max(minFurnace, S.furnaceTemp - coolRate * dt);
 
     const baseTemp = -18 + S.tree * 3 + Math.round((S.furnaceTemp - 10) * 0.5) - (rt.blizzard ? 18 : 0);
@@ -811,9 +823,9 @@ function loop(now) {
     autoAcc += dt;
     if (autoAcc >= 1) {
       autoAcc = 0;
-      if (S.fac.lumber > 0) S.res.wood += S.fac.lumber * 0.4;
-      if (S.fac.kitchen > 0) S.res.meat += S.fac.kitchen * 0.25;
-      if (S.fac.mine > 0) { S.res.ore += S.fac.mine * 0.25; S.res.essence += S.fac.mine * 0.04; }
+      if (S.fac.lumber > 0) S.res.wood += S.fac.lumber * 0.22;
+      if (S.fac.kitchen > 0) S.res.meat += S.fac.kitchen * 0.18;
+      if (S.fac.mine > 0) { S.res.ore += S.fac.mine * 0.2; S.res.essence += S.fac.mine * 0.03; }
     }
     // 튜토리얼 화로 체험 전에는 눈보라 대기
     if (!S.tutDone && S.tutStep <= 4 && S.nextBlizzardAt < tnow + 120000) {
@@ -823,10 +835,12 @@ function loop(now) {
       if (!rt.warned && tnow >= S.nextBlizzardAt - 25000) { rt.warned = true; sfx.warn(); toast(`곧 눈보라가 몰려와요! 화로 ${Math.round(S.furnaceTemp)}°C — 장작을 투입해 18°C 이상으로 대비하세요.`, 'bad'); }
       if (tnow >= S.nextBlizzardAt) {
         rt.blizzard = true; rt.blizzardEnd = tnow + 45000; rt.safeSec = 0; rt.totalSec = 0; rt.coldPenalty = false;
+        rt.maxFurnaceTemp = S.furnaceTemp;
         setBgmTension(true); startWind(); sfx.warn();
       }
     } else if (rt.blizzard) {
       rt.totalSec += dt;
+      rt.maxFurnaceTemp = Math.max(rt.maxFurnaceTemp || 0, S.furnaceTemp);
       rt.coldPenalty = S.furnaceTemp < 18;
       if (!rt.coldPenalty) rt.safeSec += dt;
       if (!visitData) {
@@ -839,7 +853,10 @@ function loop(now) {
         setBgmTension(false); stopWind();
         if (!visitData) $('#top-banner').classList.add('hidden');
         S.nextBlizzardAt = tnow + 360000;
-        const ok = rt.safeSec / Math.max(1, rt.totalSec) >= 0.55;
+        const safeRatio = rt.safeSec / Math.max(1, rt.totalSec);
+        const ok = safeRatio >= 0.45 || S.furnaceTemp >= 18;
+        const safeS = Math.round(rt.safeSec), totS = Math.max(1, Math.round(rt.totalSec));
+        const maxFT = Math.round(rt.maxFurnaceTemp || S.furnaceTemp), endFT = Math.round(S.furnaceTemp);
         if (ok) {
           const ess = 8 + S.tree * 3, gold = 50 * S.tree;
           S.res.essence += ess; S.res.gold += gold; S.titlePoints += 15; S.stats.blizzards++;
@@ -847,7 +864,8 @@ function loop(now) {
           const bzAch = newly.some((a) => a.id === 'first_blizzard');
           sfx.blizzardSurvive();
           modal('눈보라 생존 성공!', `
-            <p>장작으로 화로(${Math.round(S.furnaceTemp)}°C)를 따뜻하게 유지해 눈보라를 버텨냈어요! (손실 0)</p>
+            <p>장작으로 화로를 따뜻하게 유지해 눈보라를 버텨냈어요! (손실 0)</p>
+            <p class="small muted">안전 유지: ${safeS}초 / ${totS}초 · 최고 화로 ${maxFT}°C · 종료 화로 ${endFT}°C</p>
             <p class="gold">획득 보상: 태양 정수 +${ess} · 골드 +${gold}G · 칭호 포인트 +15P</p>
             ${bzAch ? '<p class="ok"><b>업적 해금:</b> 「눈보라 생존자」 칭호를 얻었어요!</p>' : ''}
           `);
@@ -861,7 +879,7 @@ function loop(now) {
           if (lostWood > 0) flashRes('wood', -lostWood, '눈보라 한파 손실');
           if (lostMeat > 0) flashRes('meat', -lostMeat, '눈보라 한파 손실');
           modal('눈보라에 마을이 얼어붙었어요', `
-            <p>화로 온도가 18°C 미만(현재 ${Math.round(S.furnaceTemp)}°C)으로 떨어져 한파 피해를 입었어요.</p>
+            <p>화로 안전 유지 시간이 부족했어요. (안전 ${safeS}초 / ${totS}초 · 최고 ${maxFT}°C · 종료 ${endFT}°C)</p>
             <p style="color:#ff9494">손실: 목재 -${lostWood} · 고기 -${lostMeat} (장작 투입으로 화로 18°C 이상 유지 시 손실 없음)</p>
           `);
         }

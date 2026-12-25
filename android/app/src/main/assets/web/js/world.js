@@ -1034,7 +1034,8 @@ export class SnowWorld {
       const avail = Math.min(left, Math.floor(S.res[k] || 0));
       if (avail > 0) toSpend[k] = avail;
     }
-    if (!Object.keys(toSpend).length) return false;
+    const alreadyDone = Object.entries(cost).every(([k, v]) => v <= 0 || (prog[k] || 0) >= v);
+    if (!Object.keys(toSpend).length && !alreadyDone) return false;
 
     const p = this.player;
     const spentParts = [];
@@ -1059,7 +1060,8 @@ export class SnowWorld {
       sfx.upgrade();
       this.spawnParticles(0, -55, '#ffe066', 18, 120, 'spark');
       this.addFloater(0, -104, `세계수 Lv.${S.tree + 1} 성장 공사 중!`, '#ffd84d');
-      this.hooks.onToast(`세계수 Lv.${S.tree + 1} 성장을 시작했어요! (5초 후 완료 · ${spentParts.join(' · ')})`, 'good');
+      const detail = spentParts.length ? ` · ${spentParts.join(' · ')}` : '';
+      this.hooks.onToast(`세계수 Lv.${S.tree + 1} 성장을 시작했어요! (5초 후 완료${detail})`, 'good');
     } else {
       sfx.upgrade();
       this.spawnParticles(0, -55, '#ffe066', 14, 110, 'spark');
@@ -1168,7 +1170,7 @@ export class SnowWorld {
         if (d < 34) { w.state = 'work'; w.timer = 1.2; }
         else {
           w.moving = true;
-          w.x += (dx / d) * 118 * spdMul * dt; w.y += (dy / d) * 118 * spdMul * dt; w.dir = dx >= 0 ? 1 : -1; w.walk += dt * 10 * spdMul;
+          w.x += (dx / d) * 92 * spdMul * dt; w.y += (dy / d) * 92 * spdMul * dt; w.dir = dx >= 0 ? 1 : -1; w.walk += dt * 8 * spdMul;
           w.stepAcc += dt * spdMul; if (w.stepAcc > 0.25) { w.stepAcc = 0; if (this.footprints.length < 40) this.footprints.push({ x: w.x, y: w.y + 2, life: 3.0, r: 3 }); }
         }
       } else if (w.state === 'work') {
@@ -1177,12 +1179,12 @@ export class SnowWorld {
       } else if (w.state === 'return') {
         const dx = 0 - w.x, dy = 80 - w.y, d = Math.hypot(dx, dy);
         if (d < 36) {
-          S.res[w.carry] = (S.res[w.carry] || 0) + 2;
-          this.addFloater(w.x, w.y - 26, `+2 (주민 채집)`, w.carry === 'meat' ? '#ff8a7a' : '#e5a35c');
+          S.res[w.carry] = (S.res[w.carry] || 0) + 1;
+          this.addFloater(w.x, w.y - 26, `+1 (주민 채집)`, w.carry === 'meat' ? '#ff8a7a' : '#e5a35c');
           w.carry = null; w.state = 'seek'; this.hooks.onHUD();
         } else {
           w.moving = true;
-          w.x += (dx / d) * 118 * spdMul * dt; w.y += (dy / d) * 118 * spdMul * dt; w.dir = dx >= 0 ? 1 : -1; w.walk += dt * 10 * spdMul;
+          w.x += (dx / d) * 92 * spdMul * dt; w.y += (dy / d) * 92 * spdMul * dt; w.dir = dx >= 0 ? 1 : -1; w.walk += dt * 8 * spdMul;
         }
       }
       w.frameIdx = w.moving ? 1 + (Math.floor(w.walk * 0.72) % 4) : 0;
@@ -1399,7 +1401,8 @@ export class SnowWorld {
     if (!tgt && this.tapGoal?.obj && !this.tapGoal.obj.dead) {
       tgt = { x: this.tapGoal.obj.x, y: this.tapGoal.obj.y, r: 34, color: '#6ee7ff' };
     }
-    if (!tgt && performance.now() < this.dropoffGuideUntil) {
+    const S = this.hooks.getState();
+    if (!tgt && ((S && this.player.bag.length >= this.bagCap(S)) || performance.now() < this.dropoffGuideUntil)) {
       const mkt = ZONES.find((z) => z.id === 'market');
       if (mkt) tgt = { x: mkt.x, y: mkt.y + 44, r: 38, color: '#63df98', label: '교역소 내려놓기!' };
     }
