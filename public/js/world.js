@@ -2392,27 +2392,27 @@ export class SnowWorld {
     }
 
     const pd = Math.hypot(this.player.x - ev.x, this.player.y - ev.y);
-    if (pd < 74 && ev.hitCd <= 0) {
-      const baseDmg = this.axePower(S);
-      const critChance = Math.min(0.45, 0.14 + (S.upg?.axe || 0) * 0.015);
-      const isCrit = Math.random() < critChance;
-      const dmg = Math.max(1, Math.round(baseDmg * (isCrit ? 2.2 : 1)));
-      ev.hp = Math.max(0, ev.hp - dmg);
-      ev.wobble = isCrit ? 1.4 : 0.9;
-      ev.hitCd = 0.34;
-      this.player.dir = ev.x >= this.player.x ? 1 : -1;
-      this.player.squash = isCrit ? 1.25 : 0.95;
-      this.cam.shake = Math.max(this.cam.shake, isCrit ? 4.5 : 2.2);
-      sfx.hunt();
-      this.spawnParticles(ev.x, ev.y - 24, isCrit ? '#ffd84d' : '#ffeaa0', isCrit ? 10 : 5, 110, 'spark');
-      this.addFloater(ev.x + (Math.random() - 0.5) * 20, ev.y - 68, isCrit ? `★ -${dmg}` : `-${dmg}`, isCrit ? '#ffd84d' : '#fff2b8');
+    if ((pd < 86 && ev.hitCd <= 0) || ev.hp <= 0) {
+      if (ev.hp > 0) {
+        const baseDmg = this.axePower(S);
+        const critChance = Math.min(0.45, 0.14 + (S.upg?.axe || 0) * 0.015);
+        const isCrit = Math.random() < critChance;
+        const dmg = Math.max(1, Math.round(baseDmg * (isCrit ? 2.2 : 1)));
+        ev.hp = Math.max(0, ev.hp - dmg);
+        ev.wobble = isCrit ? 1.4 : 0.9;
+        ev.hitCd = 0.34;
+        this.player.dir = ev.x >= this.player.x ? 1 : -1;
+        this.player.squash = isCrit ? 1.25 : 0.95;
+        this.cam.shake = Math.max(this.cam.shake, isCrit ? 4.5 : 2.2);
+        sfx.hunt();
+        this.spawnParticles(ev.x, ev.y - 24, isCrit ? '#ffd84d' : '#ffeaa0', isCrit ? 10 : 5, 110, 'spark');
+        this.addFloater(ev.x + (Math.random() - 0.5) * 20, ev.y - 68, isCrit ? `★ -${dmg}` : `-${dmg}`, isCrit ? '#ffd84d' : '#fff2b8');
+        S.res.gold += isCrit ? 4 : 2;
+        this.hooks.onHUD?.();
+      }
 
-      // 긴 전투 중 타격마다 소량 골드 보너스 드롭
-      const chipGold = isCrit ? 4 : 2;
-      S.res.gold += chipGold;
-      this.hooks.onHUD?.();
-
-      if (ev.hp <= 0) {
+      if (ev.hp <= 0 && !ev.rewarded) {
+        ev.rewarded = true;
         const rewardGold = Math.max(120, Math.round(S.tree * 140 + (S.res.gold || 0) * 0.08));
         const rewardWood = 6 + S.tree * 2;
         const rewardMeat = 4 + S.tree;

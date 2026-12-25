@@ -115,8 +115,9 @@ function loadState() {
     return s;
   } catch { return null; }
 }
+let isResetting = false;
 function saveState() {
-  if (!S) return;
+  if (!S || isResetting) return;
   if (world) S.bag = [...world.player.bag];
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch {}
 }
@@ -188,7 +189,7 @@ function renderQuestUI() {
       }
       const c = treeCost(S.tree);
       const p = S.treeProg || {};
-      const labelMap = { wood: '목재', meat: '고기', crop: '작물', fish: '생선', shell: '조개', gold: 'G', essence: '정수' };
+      const labelMap = { wood: '목재', meat: '고기', crop: '작물(밭)', fish: '생선(낚시터)', shell: '조개(해변)', gold: 'G', essence: '정수' };
       const parts = [];
       let allMet = true;
       for (const [k, need] of Object.entries(c)) {
@@ -199,15 +200,18 @@ function renderQuestUI() {
         if (have < rem) allMet = false;
         parts.push(k === 'gold' ? `${Math.min(rem, have)}/${rem}G` : `${labelMap[k] || k} ${Math.min(rem, have)}/${rem}`);
       }
+      const raidTag = S.tree >= 10
+        ? (world?.raidActive ? ' · ⚔️ 침공 진행 중!' : ` · ⚔️ 다음 침공 ${formatDuration(Math.max(0, ((world?.nextRaidAt || 0) - performance.now()) / 1000))}`)
+        : ' · ⚔️ 침공: Lv.10부터 (5분)';
       if (allMet || !parts.length) {
-        trk.textContent = `★ 세계수 Lv.${S.tree + 1} 성장 가능! 눌러서 이동`;
+        trk.textContent = `★ 세계수 Lv.${S.tree + 1} 성장 가능! 눌러서 이동${raidTag}`;
         trk.style.cursor = 'pointer';
         trk.onclick = () => {
           if (world) { world.tapGoal = null; world.moveTarget = { x: 0, y: 46 }; }
           openCampInfo('worldtree');
         };
       } else {
-        trk.textContent = `목표 Lv.${S.tree + 1}: ${parts.join(' · ')}`;
+        trk.textContent = `목표 Lv.${S.tree + 1}: ${parts.join(' · ')}${raidTag}`;
         trk.style.cursor = 'pointer';
         trk.onclick = () => { openCampInfo('worldtree'); };
       }
@@ -219,6 +223,7 @@ function renderQuestUI() {
   }
 
   trk.classList.add('hidden');
+  $('#build-prompt')?.classList.add('hidden');
   const step = QUEST_STEPS[S.tutStep] || QUEST_STEPS[0];
   if (step.hl) $(step.hl)?.classList.add('hl');
 
@@ -380,6 +385,11 @@ function handleCampMeet(campId) {
 
 function openCampInfo(campId) {
   if (!S || !CAMP_INFO[campId]) return;
+  // 촌장 안내 대화창이 떠 있을 때는 창 겹침 교착 방지를 위해 건설 창을 열지 않음
+  if (!S.tutDone && !visitData) {
+    toast('먼저 아래 촌장 안내를 [다음] 또는 [건너뛰기]로 닫아 주세요.', 'bad');
+    return;
+  }
   const info = CAMP_INFO[campId];
   sfx.click();
   if (campId === 'worldtree') {
@@ -527,7 +537,10 @@ function openHelp() {
       <div class="help-row"><b>생선·조개</b><span>남쪽 얼음 낚시터 · 해변 갯벌 해루질</span></div>
       <div class="help-row"><b>골드(G)</b><span>교역소 자원 판매 · 퀘스트 보상</span></div>
       <div class="help-row"><b>태양 정수</b><span>수정 광맥 채광 · 수정 채광소 · 눈보라 생존</span></div>
-      <div class="help-row"><b>칭호 P</b><span>업적 달성 · 눈보라 생존 · 퀘스트 보상</span></div>
+      <div class="help-row"><b>눈보라 주기</b><span>약 7분마다 한파 경보 (화로 18°C 미만 시 손실)</span></div>
+      <div class="help-row"><b>침공 페이즈</b><span>세계수 Lv.10부터 5분마다 멧돼지→늑대→옆 마을 사람들 (무한 순환)</span></div>
+      <div class="help-row"><b>침공 무기</b><span>강화 메뉴에서 돌 → 농기구 → 창 → 화살 순 진화</span></div>
+      <div class="help-row"><b>칭호 P</b><span>업적 달성 · 눈보라 생존 · 침공 격퇴 · 퀘스트 보상</span></div>
     </div>
     <b style="color:#ffe599;font-size:14px">캠프 · 건물 목록 (하는 일 / 갖다줄 것 / 받는 것)</b>
     <div style="display:flex;flex-direction:column;gap:6px">${campRows}</div>
@@ -559,8 +572,10 @@ async function confirmReset() {
     { label: '삭제하고 초기화', cls: 'danger' },
   ]);
   if (i === 1) {
+    isResetting = true;
     localStorage.removeItem(SAVE_KEY);
     localStorage.removeItem('stv_save_v1');
+    localStorage.removeItem('stv_rankings_cache');
     location.reload();
   }
 }
@@ -911,6 +926,13 @@ function loop(now) {
       if (S.fac.lumber > 0) S.res.wood += S.fac.lumber * 0.14;
       if (S.fac.kitchen > 0) S.res.meat += S.fac.kitchen * 0.12;
       if (S.fac.mine > 0) { S.res.ore += S.fac.mine * 0.14; S.res.essence += S.fac.mine * 0.02; }
+      // 농사·낚시·해루질 자동 수급 (일꾼 고용 또는 세계수 Lv.2 이상 시 천천히 자동 축적)
+      const wCnt = S.upg?.workers || 0;
+      if (wCnt >= 1 || S.tree >= 2) {
+        S.res.crop = (S.res.crop || 0) + 0.08 + wCnt * 0.03;
+        S.res.fish = (S.res.fish || 0) + 0.06 + wCnt * 0.025;
+        S.res.shell = (S.res.shell || 0) + 0.05 + wCnt * 0.02;
+      }
       // 평상시에만 일꾼이 화로를 자동 유지 (눈보라 중에는 직접 장작 투입으로 위기감 유지!)
       const canAutoStoke = !rt.blizzard && (S.upg?.workers || 0) >= 1 && S.autoFurnace !== false;
       if (canAutoStoke && S.furnaceTemp < 16 && Math.floor(S.res.wood) >= 1) {
