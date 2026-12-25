@@ -1,5 +1,5 @@
 // 설원의 세계수 — 메인 컨트롤러 (퀘스트 대화창 · 도움말 · 일시정지 · 등짐 유지 · 눈보라 결과)
-import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, TREE_UNLOCKS, ZONES, CAMP_INFO, MARKET_EXCHANGES, WEAPONS, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, zoneCost, upgCost, bagCapForLevel, BAG_MAX_CAP, formatDuration, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
+import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, TREE_UNLOCKS, ZONES, CAMP_INFO, MARKET_EXCHANGES, WEAPONS, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, zoneCost, upgCost, bagCapForLevel, BAG_MAX_CAP, formatDuration, calcPower, villageTrades, getDailySpecials, isTestVillage, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
 import { SnowWorld } from './world.js';
 import { sfx, setMuted, unlock, startWind, stopWind, startBgm, pauseBgm, setBgmTension } from './audio.js';
 import { icon } from './icons.js';
@@ -76,6 +76,8 @@ function newState(nickname, villageName) {
     achievements: {},
     style: { sky: 'aurora', light: 'gold', decor: [] },
     unlockedCosmetics: { sky: ['aurora'], light: ['gold'], decor: [] },
+    pet: { name: '리치', enabled: true },
+    warmthGiven: {},
     nextBlizzardAt: now + 240 * 1000,
     lastTick: now,
     registered: false,
@@ -107,6 +109,8 @@ function loadState() {
       s.tutDone = (s.tree > 1 || (s.stats.treesChopped || 0) > 0 || (s.stats.goldEarned || 0) > 0);
     }
     s.style = { ...base.style, ...(old.style || {}), decor: Array.isArray(old.style?.decor) ? old.style.decor : [] };
+    s.pet = { name: (old.pet?.name || '리치').slice(0, 8), enabled: old.pet?.enabled !== false };
+    s.warmthGiven = (old.warmthGiven && typeof old.warmthGiven === 'object') ? old.warmthGiven : {};
     s.unlockedCosmetics = {
       sky: [...new Set(['aurora', ...(old.unlockedCosmetics?.sky || [])])],
       light: [...new Set(['gold', ...(old.unlockedCosmetics?.light || [])])],
@@ -644,9 +648,10 @@ function renderSheet() {
       }).join('')}</div>`;
     body.innerHTML = `
       <div class="row-sp"><span class="muted small">P 획득: 업적 · 눈보라 생존 · 퀘스트</span><span class="pill warm">${icon('medal', 12)} ${S.titlePoints}P</span></div>
-      ${sec('설원 하늘 테마', 'sky')}${sec('세계수 불빛 색', 'light')}${sec('마을 장식', 'decor')}`;
+      <div class="card"><div class="row-sp"><div class="grow"><b>설원 강아지 펫 이름</b><div class="small muted">반경 110px 드롭 대신 줍기 · 눈보라/이벤트 알림</div></div><input id="pet-name-in" maxlength="8" value="${esc(S.pet?.name || '리치')}" style="width:92px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.22);background:rgba(10,16,38,0.85);color:#fff" /><button class="btn primary sm" data-act="save-pet-name">저장</button></div></div>
+      ${sec('설원 하늘 테마', 'sky')}${sec('세계수 불빛 색', 'light')}${sec('마을 장식 (실제 버프 적용)', 'decor')}`;
   } else if (activeSheet === 'rank') {
-    const server = (rankState.list || []).filter((p) => p.id !== S.playerId);
+    const server = (rankState.list || []).filter((p) => p.id !== S.playerId && !isTestVillage(p));
     const me = { id: S.playerId, nickname: S.nickname, villageName: S.villageName, title: S.title, tree: S.tree, facTotal: facTotal(S), blizzards: S.stats.blizzards || 0, hearts: S.stats.heartsReceived || 0, power: myPower(S), me: true };
     const rawAll = [me, ...server, ...NPC_VILLAGES];
     const dedupMap = new Map();
@@ -677,20 +682,24 @@ function renderSheet() {
   } else if (activeSheet === 'market') {
     const mktLv = S.fac.market || 0;
     const bonus = mktLv * 2;
+    const specials = getDailySpecials(todayKey());
+    const specialNames = specials.map((k) => RES[k]?.name || k).join(' · ');
     const sec = (title, cat) => `
       <b style="color:#ffdf9a;font-size:14px">${title}</b>
       ${MARKET_EXCHANGES.map((tr, i) => ({ tr, i })).filter(({ tr }) => tr.cat === cat).map(({ tr, i }) => {
+        const isSpec = tr.cat === 'sell' && specials.includes(tr.give);
         const giveAmt = tr.giveAmt;
-        const getAmt = tr.cat === 'sell' ? tr.getAmt + bonus : tr.getAmt;
+        const rawGet = tr.cat === 'sell' ? tr.getAmt + bonus : tr.getAmt;
+        const getAmt = isSpec ? Math.round(rawGet * 1.8) : rawGet;
         const have = Math.floor(S.res[tr.give] || 0);
         const ok = have >= giveAmt;
-        return `<div class="card"><div class="row-sp">
-          <div class="grow"><b>${RES[tr.give].name} ${giveAmt} → ${RES[tr.get].name} ${getAmt}</b><div class="small muted">보유: ${have.toLocaleString('ko-KR')}</div></div>
+        return `<div class="card" style="${isSpec ? 'border-color:rgba(255,214,100,0.75)' : ''}"><div class="row-sp">
+          <div class="grow"><b>${RES[tr.give].name} ${giveAmt} → ${RES[tr.get].name} ${getAmt}</b> ${isSpec ? '<span class="pill warm">🔥 ×1.8</span>' : ''}<div class="small muted">보유: ${have.toLocaleString('ko-KR')}</div></div>
           <button class="btn primary sm" data-mkt="${i}" ${ok ? '' : 'disabled'}>교환</button>
         </div></div>`;
       }).join('')}`;
     body.innerHTML = `
-      <div class="row-sp"><span class="muted small">교역소 Lv.${mktLv} 판매 보너스 +${bonus}G</span><span class="pill warm">${icon('gold', 13)} ${Math.floor(S.res.gold || 0).toLocaleString('ko-KR')}G</span></div>
+      <div class="row-sp"><span class="pill warm">🔥 오늘 시세 ×1.8: ${specialNames}</span><span class="pill warm">${icon('gold', 13)} ${Math.floor(S.res.gold || 0).toLocaleString('ko-KR')}G</span></div>
       ${sec('1. 물품 → 골드 판매', 'sell')}
       ${sec('2. 골드 → 물품 구매', 'buy')}
       ${sec('3. 물품 ↔ 물품 직접 교환', 'barter')}
@@ -915,7 +924,8 @@ function loop(now) {
   if (S && world) {
     if (typeof S.furnaceTemp !== 'number') S.furnaceTemp = 14;
     const minFurnace = 4 + (S.fac.furnace || 0) * 3;
-    const coolRate = rt.blizzard ? 0.28 : 0.12;
+    const hasSnowman = (S.style?.decor || []).includes('snowman');
+    const coolRate = (rt.blizzard ? 0.28 : 0.12) * (hasSnowman ? 0.8 : 1.0);
     S.furnaceTemp = Math.max(minFurnace, S.furnaceTemp - coolRate * dt);
 
     const baseTemp = -18 + S.tree * 3 + Math.round((S.furnaceTemp - 10) * 0.5) - (rt.blizzard ? 18 : 0);
@@ -949,6 +959,7 @@ function loop(now) {
     if (!rt.blizzard && !visitData) {
       if (!rt.warned && tnow >= S.nextBlizzardAt - 25000) {
         rt.warned = true; sfx.warn();
+        world?.dogBark?.('멍! 눈보라 와요!', 5);
         toast(`곧 눈보라가 몰려와요! 화로 ${Math.round(S.furnaceTemp)}°C — 장작을 투입하거나 보호할 자원을 고르세요.`, 'bad');
         modal('눈보라 경보!', `<p>25초 뒤 강한 눈보라가 몰려옵니다! 현재 화로 <b>${Math.round(S.furnaceTemp)}°C</b></p><p class="small muted">눈보라 중 화로가 18°C 아래로 떨어지면 손실이 발생합니다. 한파 대비로 우선 보호할 자원을 선택하세요!</p>`, [
           { label: '장작 보호', cls: 'primary' },
@@ -989,6 +1000,7 @@ function loop(now) {
           const newly = checkAch();
           const bzAch = newly.some((a) => a.id === 'first_blizzard');
           sfx.blizzardSurvive();
+          world?.startStarBonus?.();
           if (activeSheet) closeSheet();
           modal('눈보라 생존 성공!', `
             <p>장작으로 화로를 따뜻하게 유지해 눈보라를 버텨냈어요! (손실 0)</p>
@@ -1068,6 +1080,25 @@ function bind() {
   };
   $('#visit-back').onclick = closeVisit;
   $('#visit-heart').onclick = sendHeart;
+  const vsw = $('#visit-share-wood');
+  if (vsw) vsw.onclick = () => {
+    if (!visitData?.v) return;
+    const vid = visitData.v.id;
+    const day = todayKey();
+    if (!S.warmthGiven) S.warmthGiven = {};
+    const givenList = S.warmthGiven[day] || [];
+    if (givenList.includes(vid)) return toast('오늘은 이 마을에 이미 장작을 나눠 주었어요!', 'bad');
+    if (Math.floor(S.res.wood || 0) < 5) return toast('나눠 줄 목재가 부족해요 (목재 5개 필요).', 'bad');
+    S.res.wood -= 5;
+    S.res.essence = (S.res.essence || 0) + 2;
+    S.warmthGiven[day] = [...givenList, vid];
+    visitData.v.hearts = (visitData.v.hearts || 0) + 1;
+    S.stats.heartsSent = (S.stats.heartsSent || 0) + 1;
+    sfx.coin();
+    world?.spawnParticles(0, 0, '#ff9c38', 18, 120, 'spark');
+    toast(`🔥 장작 5개를 나눠 주었어요! (상대 하트 +1 · 태양 정수 +2 획득)`, 'good');
+    saveState(); renderHUD();
+  };
   $('#visit-trade').onclick = () => { sfx.click(); openSheet('trade'); };
   $('#visit-gb').onclick = () => { sfx.click(); openSheet('visitgb'); };
   document.addEventListener('pointerdown', unlock, { passive: true });
@@ -1126,13 +1157,15 @@ function bind() {
     if (b.dataset.mkt !== undefined) {
       const tr = MARKET_EXCHANGES[+b.dataset.mkt];
       if (!tr || Math.floor(S.res[tr.give] || 0) < tr.giveAmt) return toast('교환할 자원이 부족해요.', 'bad');
-      const getAmt = tr.cat === 'sell' ? tr.getAmt + (S.fac.market || 0) * 2 : tr.getAmt;
+      const rawGet = tr.cat === 'sell' ? tr.getAmt + (S.fac.market || 0) * 2 : tr.getAmt;
+      const isSpec = tr.cat === 'sell' && getDailySpecials(todayKey()).includes(tr.give);
+      const getAmt = isSpec ? Math.round(rawGet * 1.8) : rawGet;
       S.res[tr.give] -= tr.giveAmt;
       S.res[tr.get] = (S.res[tr.get] || 0) + getAmt;
       if (tr.get === 'gold') S.stats.goldEarned = (S.stats.goldEarned || 0) + getAmt;
       S.stats.trades = (S.stats.trades || 0) + 1;
       sfx.coin();
-      toast(`교환 완료! ${RES[tr.give].name} -${tr.giveAmt} → ${RES[tr.get].name} +${getAmt}`, 'good');
+      toast(`교환 완료! ${isSpec ? '🔥 오늘 시세 ×1.8! ' : ''}${RES[tr.give].name} -${tr.giveAmt} → ${RES[tr.get].name} +${getAmt}`, 'good');
       checkAch(); saveState(); renderHUD(); renderSheet(); return;
     }
     if (b.dataset.trade !== undefined && visitData?.v) {
@@ -1153,6 +1186,13 @@ function bind() {
       return;
     }
     const act = b.dataset.act;
+    if (act === 'save-pet-name') {
+      const pn = ($('#pet-name-in')?.value || '').trim().slice(0, 8) || '리치';
+      if (hasBadWord(pn)) return toast('사용할 수 없는 이름이에요.', 'bad');
+      S.pet = { name: pn, enabled: true };
+      world?.dogBark?.(`멍! 나는 ${pn}!`, 4);
+      saveState(); toast(`펫 이름을 「${pn}」(으)로 바꿨어요!`, 'good'); renderSheet(); return;
+    }
     if (act === 'rank-refresh') loadRankings(true);
     else if (act === 'gb-refresh') loadMyGuestbook();
     else if (act === 'post-comment') postComment();
@@ -1266,6 +1306,14 @@ function ensureWorld() {
             world.moveTarget = { x: en.x, y: en.y + 10 };
           }
         };
+      },
+      onStarBonus: (leftSec) => {
+        if (rt.blizzard || visitData || world?.raidActive || world?.rareEvent) return;
+        const b = $('#top-banner');
+        if (!b) return;
+        if (!leftSec) { b.classList.add('hidden'); return; }
+        b.className = 'top-banner info';
+        b.textContent = `✨ 별똥별 보너스 ${leftSec}초 — 서리 보석을 주우세요!`;
       },
       onRareEvent: (ev) => {
         if (rt.blizzard || visitData || world?.raidActive) return;

@@ -1,7 +1,7 @@
 // 설원의 세계수 v2.2 — 반실사 3D 카툰 스프라이트 + 2.5D 물리 모션 + 라벨 충돌 회피 엔진
 import { ZONES, TREE_NAMES, CAMP_INFO, TREE_BUILD_SEC, WEAPONS, RAID_INTERVAL_MS, RAID_PHASES, treeCost, zoneCost, bagCapForLevel } from './data.js';
 import { sfx } from './audio.js';
-import { bakeSnowTile, bakePineSprites, bakeOreSprite, bakeGlowSprite } from './sprites.js';
+import { bakeSnowTile, bakePineSprites, bakeOreSprite, bakeGlowSprite, defringeImage } from './sprites.js';
 
 const MAP_W = 660;
 const MAP_H = 540;
@@ -89,6 +89,12 @@ export class SnowWorld {
     this.raidGuard = 100;
     this.raidHitCd = 0;
     this.nextRaidAt = 0;
+    this.starBonusGems = [];
+    this.starBonusUntil = 0;
+    this.fullMoon = false;
+    this.fireBuffUntil = 0;
+    this.iceBuffUntil = 0;
+    this.dog = { x: -26, y: 272, dir: 1, phase: 0, msg: '', msgUntil: 0 };
     this.dropoffGuideUntil = 0;
     this.fullBagToastAt = 0;
     this.lastActionStatus = '';
@@ -143,7 +149,12 @@ export class SnowWorld {
           }
         }
       };
-      img.onload = () => { this.sprites[name] = img; delete this.spriteCache[name]; done(); };
+      img.onload = () => {
+        const processed = defringeImage(img);
+        this.sprites[name] = processed;
+        delete this.spriteCache[name];
+        done();
+      };
       img.onerror = () => { this.sprites[name] = null; done(); };
       img.src = `./sprites/${name}.webp`;
     };
@@ -658,6 +669,8 @@ export class SnowWorld {
       this.updateBuildingTasks(S, now, dt);
       this.updateRareEvent(S, dt, now);
       this.updateRaid(S, dt, now);
+      this.updateTerrainBuffsAndDog(S, dt, now);
+      this.updateStarBonus(S, dt, now);
       if (this.treePulse > 0) this.treePulse = Math.max(0, this.treePulse - dt * 2.0);
       if (this.hooks.onCampMeet) {
         for (const [cid, cinfo] of Object.entries(CAMP_INFO)) {
@@ -1234,15 +1247,25 @@ export class SnowWorld {
       if (this.fishTimer >= 2.2) {
         this.fishTimer = 0; p.squash = 0.9;
         sfx.pop(); this.spawnParticles(nearPier.x, nearPier.y + 52, '#a8e6ff', 14, 100, 'dot');
-        this.spawnDrop(nearPier.x, nearPier.y + 22, 'fish', 2);
-        this.addFloater(nearPier.x, nearPier.y - 18, '월척! 생선 +2', '#7cd4ff');
+        if (this.fullMoon && Math.random() < 0.45) {
+          const isPearl = Math.random() < 0.45;
+          this.spawnDrop(nearPier.x, nearPier.y + 22, isPearl ? 'shell' : 'fish', 2);
+          const bonusG = Math.round((isPearl ? 18 : 16) * 2.5);
+          S.res.gold = (S.res.gold || 0) + bonusG;
+          this.addFloater(nearPier.x, nearPier.y - 18, isPearl ? `🌕 진주 조개! +${bonusG}G` : `🌕 빙어 왕! +${bonusG}G`, '#ffe599');
+          this.hooks.onToast?.(`🌕 보름달 대물 낚시! ${isPearl ? '진주 조개' : '빙어 왕'} 획득 (+${bonusG}G)`, 'good');
+        } else {
+          this.spawnDrop(nearPier.x, nearPier.y + 22, 'fish', 2);
+          this.addFloater(nearPier.x, nearPier.y - 18, '월척! 생선 +2', '#7cd4ff');
+        }
         S.stats.seaCaught = (S.stats.seaCaught || 0) + 1; this.hooks.onAch();
       }
     } else { this.fishingPier = null; this.fishTimer = 0; }
   }
 
   updateWorkers(S, dt, rt) {
-    const spdMul = rt?.coldPenalty ? 0.5 : 1.0;
+    const hasLanterns = (S.style?.decor || []).includes('lanterns');
+    const spdMul = rt?.coldPenalty ? (hasLanterns ? 0.6 : 0.5) : 1.0;
     const want = (S.upg?.workers || 0) + Math.floor((S.fac.lumber || 0) / 2) + Math.floor((S.fac.housing || 0) / 2);
     const capped = Math.min(8, want);
     while (this.workers.length < capped) {
@@ -1385,6 +1408,8 @@ export class SnowWorld {
     if (!visit && !demo) for (const w of this.workers) drawList.push({ y: w.y, fn: () => this.drawWorker(ctx, w, atm) });
     for (const pt of this.pets) drawList.push({ y: pt.y, fn: () => this.drawPet(ctx, pt, atm) });
     if (this.rareEvent && !visit && !demo) drawList.push({ y: this.rareEvent.y, fn: () => this.drawRareEvent(ctx, this.rareEvent, t, atm) });
+    if (!visit && !demo) for (const gm of this.starBonusGems) drawList.push({ y: gm.y, fn: () => this.drawStarGem(ctx, gm, t) });
+    if (!visit && !demo && S?.pet?.enabled !== false) drawList.push({ y: this.dog.y, fn: () => this.drawDog(ctx, S, t, atm) });
     if (!visit && !demo) for (const en of this.enemies) drawList.push({ y: en.y, fn: () => this.drawEnemy(ctx, en, t, atm) });
     if (!demo) drawList.push({ y: this.player.y, fn: () => this.drawPlayer(ctx, S, visit, atm) });
 
@@ -1657,8 +1682,43 @@ export class SnowWorld {
   }
 
   drawGround(ctx, view, lp, t) {
-    ctx.strokeStyle = 'rgba(110, 140, 190, 0.35)'; ctx.lineWidth = 6;
-    roundRect(ctx, -MAP_W, -MAP_H, MAP_W * 2, MAP_H * 2, 48); ctx.stroke();
+    // 2-1. 세계수 레벨업 = 설원이 봄으로 녹는 연출 (Lv.1: 60px -> Lv.10: 350px 봄꽃 동산)
+    const lv = Math.max(1, view?.tree || 1);
+    const thawR = lv >= 10 ? 350 : 60 + (lv - 1) * 32;
+    const g = ctx.createRadialGradient(0, 0, thawR * 0.15, 0, 0, thawR);
+    if (lv >= 10) {
+      g.addColorStop(0, 'rgba(148, 220, 128, 0.78)');
+      g.addColorStop(0.62, 'rgba(118, 198, 114, 0.54)');
+      g.addColorStop(1, 'rgba(160, 220, 145, 0)');
+    } else {
+      g.addColorStop(0, 'rgba(130, 206, 118, 0.52)');
+      g.addColorStop(0.68, 'rgba(112, 184, 116, 0.28)');
+      g.addColorStop(1, 'rgba(140, 208, 140, 0)');
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.ellipse(0, 10, thawR, thawR * 0.62, 0, 0, 6.29); ctx.fill();
+
+    // 풀·야생화·꽃잎 포인트
+    const flowerCount = lv >= 10 ? 28 : Math.min(22, 2 + lv * 2);
+    const fCols = ['#ffe6a8', '#ffb8d2', '#d6ffcf', '#fff8d6', '#b8e8ff'];
+    for (let i = 0; i < flowerCount; i++) {
+      const a = i * 2.39996;
+      const dist = (0.28 + ((i * 37) % 62) / 100) * thawR;
+      const fx = Math.cos(a) * dist;
+      const fy = 10 + Math.sin(a) * dist * 0.58;
+      ctx.fillStyle = fCols[i % fCols.length];
+      ctx.globalAlpha = 0.72 + 0.2 * Math.sin(t * 2 + i);
+      ctx.beginPath(); ctx.arc(fx, fy, lv >= 10 ? 4.2 : 3.2, 0, 6.29); ctx.fill();
+    }
+    if (lv >= 10) {
+      for (let i = 0; i < 12; i++) {
+        const px = Math.sin(t * 0.6 + i * 1.4) * 260;
+        const py = -110 + ((t * 24 + i * 38) % 280);
+        ctx.fillStyle = i % 2 ? 'rgba(255,198,220,0.75)' : 'rgba(255,244,180,0.7)';
+        ctx.beginPath(); ctx.ellipse(px, py, 4, 2.2, t + i, 0, 6.29); ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
 
     ctx.save();
     ctx.strokeStyle = 'rgba(176, 158, 138, 0.36)'; ctx.lineCap = 'round'; ctx.lineWidth = 28;
@@ -2152,17 +2212,17 @@ export class SnowWorld {
     const seaPat = this.getSeaPattern();
     if (seaPat) {
       ctx.fillStyle = seaPat;
-      ctx.fillRect(-MAP_W - 120, SEA_Y, (MAP_W + 120) * 2, 260);
+      ctx.fillRect(-2000, SEA_Y, 4000, 460);
     } else {
-      const seaGrad = ctx.createLinearGradient(0, SEA_Y, 0, MAP_H + 140);
+      const seaGrad = ctx.createLinearGradient(0, SEA_Y, 0, MAP_H + 220);
       seaGrad.addColorStop(0, '#3b82b8'); seaGrad.addColorStop(0.45, '#1d5285'); seaGrad.addColorStop(1, '#0e2d52');
-      ctx.fillStyle = seaGrad; ctx.fillRect(-MAP_W - 120, SEA_Y, (MAP_W + 120) * 2, 260);
+      ctx.fillStyle = seaGrad; ctx.fillRect(-2000, SEA_Y, 4000, 460);
     }
 
     ctx.fillStyle = 'rgba(210, 224, 240, 0.75)';
-    ctx.beginPath(); ctx.moveTo(-MAP_W - 120, SEA_Y - 18);
-    for (let x = -MAP_W - 120; x <= MAP_W + 120; x += 60) ctx.lineTo(x, SEA_Y + Math.sin(x * 0.02 + t * 1.4) * 5);
-    ctx.lineTo(MAP_W + 120, SEA_Y - 26); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-2000, SEA_Y - 18);
+    for (let x = -2000; x <= 2000; x += 60) ctx.lineTo(x, SEA_Y + Math.sin(x * 0.02 + t * 1.4) * 5);
+    ctx.lineTo(2000, SEA_Y - 26); ctx.closePath(); ctx.fill();
 
     ctx.strokeStyle = 'rgba(220, 245, 255, 0.45)'; ctx.lineWidth = 2;
     for (let row = 0; row < 3; row++) {
@@ -2282,7 +2342,7 @@ export class SnowWorld {
       }
     }
     ctx.restore();
-    this.queueLabel(-302, 166, '설원 온실 농장', '밟아서 수확!', 1, '#b9f59d');
+    // 온실 농장 라벨 중복 제거 (drawGreenhouse에서 단일 표시)
   }
 
   drawItemIcon(ctx, x, y, type, sc = 1) {
@@ -2463,7 +2523,8 @@ export class SnowWorld {
         this.hooks.onToast?.(`★ ${ev.name} 포획 대박! 골드 +${rewardGold.toLocaleString('ko-KR')}G · 목재 +${rewardWood} · 고기 +${rewardMeat} · 정수 +${rewardEss} · +5P`, 'good');
         this.rareEvent = null;
         this.tapGoal = null;
-        this.nextEventAt = now + 48000 + Math.random() * 20000;
+        const evMul = (S.style?.decor || []).includes('ice_statue') ? 0.75 : 1.0;
+        this.nextEventAt = now + (48000 + Math.random() * 20000) * evMul;
         this.hooks.onRareEvent?.(null);
         this.hooks.onSyncDirty?.();
         this.hooks.onHUD?.();
@@ -2637,9 +2698,10 @@ export class SnowWorld {
 
       if (targetNpc) {
         const dx = targetNpc.x - en.x, dy = targetNpc.y - en.y;
+        const spdMul = (en.slowUntil && now < en.slowUntil) ? 0.65 : 1.0;
         if (npcD > 36) {
-          en.x += (dx / npcD) * en.speed * dt;
-          en.y += (dy / npcD) * en.speed * dt;
+          en.x += (dx / npcD) * en.speed * spdMul * dt;
+          en.y += (dy / npcD) * en.speed * spdMul * dt;
           en.dir = dx >= 0 ? 1 : -1;
         } else if (en.atkCd <= 0) {
           en.atkCd = 1.1;
@@ -2752,6 +2814,18 @@ export class SnowWorld {
     if (idx < 0) return;
     en.hp -= dmg;
     en.wobble = 1.0;
+    const now = performance.now();
+    // 지형 연동 속성 버프 적용: 불화살(화상 DoT) / 빙결(35% 슬로우)
+    if (now < (this.fireBuffUntil || 0)) {
+      const burn = Math.max(8, Math.round(dmg * 0.25));
+      en.hp -= burn;
+      this.spawnParticles(en.x, en.y - 24, '#ff7a29', 7, 90, 'spark');
+      this.addFloater(en.x + 10, en.y - 70, `🔥-${burn}`, '#ff9642');
+    }
+    if (now < (this.iceBuffUntil || 0)) {
+      en.slowUntil = now + 3500;
+      this.spawnParticles(en.x, en.y - 22, '#80e5ff', 6, 80, 'dot');
+    }
     sfx.hunt();
     this.spawnParticles(en.x, en.y - 20, wepId === 'bow' ? '#ffe066' : '#ff8a7a', 6, 95, 'spark');
     this.addFloater(en.x, en.y - 54, `-${dmg}`, '#ffe082');
@@ -2813,6 +2887,138 @@ export class SnowWorld {
       ctx.restore();
     }
     ctx.restore();
+  }
+
+  dogBark(msg, sec = 4.5) {
+    if (!this.dog) return;
+    this.dog.msg = msg;
+    this.dog.msgUntil = performance.now() + sec * 1000;
+  }
+
+  startStarBonus(now = performance.now()) {
+    this.starBonusUntil = now + 30000;
+    this.starBonusGems = [];
+    for (let i = 0; i < 7; i++) {
+      const ang = (Math.PI * 2 * i) / 7 + Math.random() * 0.5;
+      const dist = 120 + Math.random() * 210;
+      this.starBonusGems.push({
+        x: Math.max(-380, Math.min(380, Math.cos(ang) * dist)),
+        y: Math.max(-190, Math.min(270, Math.sin(ang) * dist * 0.72)),
+        ph: Math.random() * 6.28,
+        rare: i === 0 || Math.random() < 0.25,
+      });
+    }
+    sfx.levelUp();
+    this.dogBark('멍! 별똥별이다!', 4);
+    this.hooks.onToast?.('✨ 별똥별 보너스 타임 30초! 빛나는 서리 보석을 밟아 주우세요!', 'good');
+  }
+
+  updateStarBonus(S, dt, now) {
+    if (!S || !this.starBonusGems.length) return;
+    const p = this.player;
+    for (let i = this.starBonusGems.length - 1; i >= 0; i--) {
+      const g = this.starBonusGems[i];
+      g.ph += dt * 4;
+      if (Math.hypot(p.x - g.x, p.y - g.y) < 42) {
+        const gainG = g.rare ? 120 + S.tree * 30 : 45 + S.tree * 15;
+        const gainE = g.rare ? 3 : 1;
+        S.res.gold = (S.res.gold || 0) + gainG;
+        S.res.essence = (S.res.essence || 0) + gainE;
+        sfx.coin();
+        this.spawnParticles(g.x, g.y - 10, g.rare ? '#ffd84d' : '#9ce6ff', 14, 110, 'spark');
+        this.addFloater(g.x, g.y - 38, `+${gainG}G · 정수 +${gainE}`, g.rare ? '#ffd84d' : '#b8f0ff');
+        this.starBonusGems.splice(i, 1);
+        this.hooks.onHUD?.();
+      }
+    }
+    if (now >= this.starBonusUntil) {
+      this.starBonusGems = [];
+    }
+    this.hooks.onStarBonus?.(this.starBonusGems.length ? Math.max(0, Math.ceil((this.starBonusUntil - now) / 1000)) : 0);
+  }
+
+  drawStarGem(ctx, g, t) {
+    const bob = Math.sin(t * 5 + g.ph) * 4;
+    ctx.save();
+    ctx.translate(g.x, g.y + bob);
+    ctx.fillStyle = g.rare ? 'rgba(255,216,77,0.35)' : 'rgba(130,225,255,0.35)';
+    ctx.beginPath(); ctx.ellipse(0, 6 - bob, 16, 7, 0, 0, 6.29); ctx.fill();
+    const sp = this.getSprite(g.rare ? 'item_essence' : 'item_ore');
+    if (sp) ctx.drawImage(sp, -16, -24, 32, 32);
+    else { ctx.fillStyle = g.rare ? '#ffd84d' : '#9ce6ff'; ctx.beginPath(); ctx.arc(0, -8, 9, 0, 6.29); ctx.fill(); }
+    ctx.restore();
+  }
+
+  updateTerrainBuffsAndDog(S, dt, now) {
+    if (!S) return;
+    const p = this.player;
+    // 2-5. 거대 화로(불화살 버프 12s) / 얼음 낚시터(빙결 버프 12s)
+    if (Math.hypot(p.x - 0, p.y - 215) < 120) {
+      if (now >= (this.fireBuffUntil || 0) - 500) {
+        this.fireBuffUntil = now + 12000;
+        this.addFloater(p.x, p.y - 68, '🔥 불화살 버프 12s!', '#ff9642');
+      }
+    }
+    if (this.piers.some((pr) => Math.hypot(p.x - pr.x, p.y - pr.y) < 120)) {
+      if (now >= (this.iceBuffUntil || 0) - 500) {
+        this.iceBuffUntil = now + 12000;
+        this.addFloater(p.x, p.y - 68, '❄️ 빙결 버프 12s!', '#8ce6ff');
+      }
+    }
+    // 2-4. 설원 펫 '리치' 추적 & 반경 110px 드롭 대신 줍기
+    if (!this.dog || S.pet?.enabled === false) return;
+    const d = this.dog;
+    const cap = this.bagCap(S);
+    let targetX = p.x - p.dir * 34, targetY = p.y + 8;
+    if (p.bag.length < cap && this.drops.length > 0) {
+      for (const dr of this.drops) {
+        if (dr.age > 0.3 && Math.hypot(dr.x - p.x, dr.y - p.y) < 110) {
+          targetX = dr.x; targetY = dr.y;
+          if (Math.hypot(d.x - dr.x, d.y - dr.y) < 22) { dr.magnet = true; }
+          break;
+        }
+      }
+    }
+    const dx = targetX - d.x, dy = targetY - d.y, dist = Math.hypot(dx, dy);
+    if (dist > 8) {
+      d.x += (dx / dist) * Math.min(dist, 165 * dt);
+      d.y += (dy / dist) * Math.min(dist, 165 * dt);
+      d.dir = dx >= 0 ? 1 : -1;
+      d.phase += dt * 10;
+    }
+  }
+
+  drawDog(ctx, S, t, atm) {
+    const d = this.dog;
+    if (!d) return;
+    const hop = Math.abs(Math.sin(d.phase)) * 2.5;
+    this.drawShadow(ctx, d.x, d.y + 2, 13, 5, atm);
+    ctx.save();
+    ctx.translate(d.x, d.y - hop);
+    ctx.scale(d.dir, 1);
+    const sp = this.getSprite('pet_fox_sheet');
+    if (sp) {
+      const fIdx = Math.floor(d.phase % 6);
+      ctx.filter = 'brightness(1.08) contrast(1.04)';
+      ctx.drawImage(sp, fIdx * 222, 0, 222, 150, -21, -26, 42, 29);
+    } else {
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(0, -10, 10, 7, 0, 0, 6.29); ctx.fill();
+      ctx.beginPath(); ctx.arc(8, -14, 5.5, 0, 6.29); ctx.fill();
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.font = '700 9.5px system-ui, sans-serif'; ctx.textAlign = 'center';
+    const petName = (S?.pet?.name || '리치').slice(0, 8);
+    ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(10,16,38,0.88)';
+    ctx.strokeText(petName, d.x, d.y - 31); ctx.fillStyle = '#d8f0ff'; ctx.fillText(petName, d.x, d.y - 31);
+    if (d.msg && performance.now() < d.msgUntil) {
+      const mw = Math.max(66, d.msg.length * 9.5);
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      roundRect(ctx, d.x - mw / 2, d.y - 58, mw, 20, 10); ctx.fill();
+      ctx.fillStyle = '#142038'; ctx.fillText(d.msg, d.x, d.y - 45);
+    }
+    ctx.restore();
+    void t;
   }
 
   drawMiniHp(ctx, x, y, ratio, label = '') {

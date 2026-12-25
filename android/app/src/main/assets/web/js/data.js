@@ -192,9 +192,9 @@ export const COSMETICS = {
     { id: 'sakura', name: '벚꽃 분홍빛', cost: 35, desc: '화사한 봄빛 분홍 세계수' },
   ],
   decor: [
-    { id: 'snowman', name: '꼬마 눈사람', cost: 10, desc: '빨간 목도리를 두른 눈사람' },
-    { id: 'lanterns', name: '따뜻한 가로등', cost: 20, desc: '마을 길을 밝혀 주는 랜턴 4개' },
-    { id: 'ice_statue', name: '얼음 사슴상', cost: 35, desc: '세계수 앞 투명한 얼음 조각상' },
+    { id: 'snowman', name: '꼬마 눈사람', cost: 10, desc: '빨간 목도리 눈사람 · 화로 보온 효율 +20%' },
+    { id: 'lanterns', name: '따뜻한 가로등', cost: 20, desc: '눈보라 작업속도 페널티 -10%p 완화 · 조명 강화' },
+    { id: 'ice_statue', name: '얼음 사슴상', cost: 35, desc: '황금 사슴·희귀 이벤트 등장 확률 +25%' },
   ],
 };
 
@@ -241,6 +241,23 @@ export const MARKET_EXCHANGES = [
   { cat: 'barter', give: 'ore', giveAmt: 2, get: 'essence', getAmt: 1 },
   { cat: 'barter', give: 'wood', giveAmt: 5, get: 'meat', getAmt: 3 },
 ];
+
+// 매일 바뀌는 오늘의 특산품 시세 (×1.8 대박 품목)
+export function getDailySpecials(dayKey) {
+  const pool = ['wood', 'meat', 'crop', 'fish', 'shell', 'ore'];
+  let h = 0;
+  for (let i = 0; i < dayKey.length; i++) h = ((h * 31) + dayKey.charCodeAt(i)) >>> 0;
+  const a = pool[h % pool.length];
+  const b = pool[(h + 2 + (h % 3)) % pool.length];
+  return a === b ? [a] : [a, b];
+}
+
+// 테스트 계정 필터 (랭킹 시드/표시 정리, 실제 유저 데이터 유지)
+export function isTestVillage(p) {
+  if (!p) return false;
+  const pair = `${p.nickname || ''}/${p.villageName || ''}`;
+  return ['점검자/점검마을', '루카/별빛 마을', '조사원/조사마을'].includes(pair);
+}
 
 export function villageTrades(villageId, treeLv = 3) {
   let h = 0;

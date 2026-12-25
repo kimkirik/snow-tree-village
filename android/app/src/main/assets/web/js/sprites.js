@@ -11,6 +11,57 @@ function rng(seed) {
   return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
 }
 
+// 0) 스프라이트 흰 테두리(halo) 제거 — 로딩 시 1회만 오프스크린 캔버스에서 컬러 블리드 + 소프트 1px 침식
+export function defringeImage(img) {
+  try {
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (!w || !h || w * h > 1600000) return img; // 대형 시트(2688×512 등)는 이미 전처리됨 -> 메모리 보호
+    const c = off(w, h);
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const id = ctx.getImageData(0, 0, w, h);
+    const d = id.data;
+    const out = new Uint8ClampedArray(d);
+    const idx = (x, y) => (y * w + x) * 4;
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const i = idx(x, y);
+        const a = d[i + 3];
+        if (a <= 16 || a >= 238) continue;
+        // 주변 불투명 픽셀 RGB 평균으로 컬러 블리드
+        let sr = 0, sg = 0, sb = 0, cnt = 0;
+        let hasTrans = false;
+        for (let oy = -1; oy <= 1; oy++) {
+          for (let ox = -1; ox <= 1; ox++) {
+            if (!ox && !oy) continue;
+            const ni = idx(x + ox, y + oy);
+            const na = d[ni + 3];
+            if (na < 24) hasTrans = true;
+            if (na > 228) { sr += d[ni]; sg += d[ni + 1]; sb += d[ni + 2]; cnt++; }
+          }
+        }
+        if (cnt > 0) {
+          const avgLum = (d[i] + d[i + 1] + d[i + 2]) / 3;
+          const nLum = (sr + sg + sb) / (cnt * 3);
+          if (avgLum > nLum + 26) {
+            out[i] = Math.round(sr / cnt);
+            out[i + 1] = Math.round(sg / cnt);
+            out[i + 2] = Math.round(sb / cnt);
+          }
+        }
+        // 흰 매트 1px 소프트 침식
+        if (hasTrans && a < 185) out[i + 3] = Math.round(a * 0.62);
+      }
+    }
+    id.data.set(out);
+    ctx.putImageData(id, 0, 0);
+    return c;
+  } catch {
+    return img;
+  }
+}
+
 // 1) 눈결 & 미세 노이즈가 베이크된 타일 (반복 패턴용)
 export function bakeSnowTile(theme = 'aurora') {
   const S = 256;
