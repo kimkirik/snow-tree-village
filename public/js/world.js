@@ -2289,10 +2289,10 @@ export class SnowWorld {
     if (!this.rareEvent) {
       if (now >= (this.nextEventAt || 0)) {
         const pool = [
-          { kind: 'golden_deer', name: '황금 사슴', speed: 46, maxHp: 3000 },
-          { kind: 'golden_boar', name: '황금 멧돼지', speed: 52, maxHp: 4000 },
-          { kind: 'treasure_sled', name: '보물 썰매', speed: 34, maxHp: 3500 },
-          { kind: 'meteor', name: '떨어지는 별똥별', speed: 0, maxHp: 4000 },
+          { kind: 'golden_deer', name: '황금 사슴', speed: 46, maxHp: 200 },
+          { kind: 'treasure_sled', name: '보물 썰매', speed: 34, maxHp: 300 },
+          { kind: 'golden_boar', name: '황금 멧돼지', speed: 52, maxHp: 400 },
+          { kind: 'meteor', name: '떨어지는 별똥별', speed: 0, maxHp: 400 },
         ];
         const pick = pool[Math.floor(Math.random() * pool.length)];
         const ang = Math.random() * Math.PI * 2;
