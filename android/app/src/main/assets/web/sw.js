@@ -1,4 +1,4 @@
-const CACHE = 'stv-v11';
+const CACHE = 'stv-v12';
 const ASSETS = [
   './',
   './index.html',
@@ -14,44 +14,43 @@ const ASSETS = [
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './sprites/hero_idle.png',
-  './sprites/hero_walk.png',
-  './sprites/hero_attack.png',
-  './sprites/pine.png',
-  './sprites/worldtree.png',
-  './sprites/bld_furnace.png',
-  './sprites/bld_market.png',
-  './sprites/bld_lumber.png',
-  './sprites/bld_kitchen.png',
-  './sprites/bld_housing.png',
-  './sprites/bld_mine.png',
-  './sprites/animal_deer.png',
-  './sprites/item_wood.png',
-  './sprites/item_meat.png',
-  './sprites/item_crop.png',
-  './sprites/item_fish.png',
-  './sprites/item_shell.png',
-  './sprites/item_gold.png',
-  './sprites/item_ore.png',
-  './sprites/item_essence.png',
-  './sprites/ore_node.png',
-  './sprites/rock_snow.png',
-  './sprites/stump.png',
-  './sprites/greenhouse.png',
-  './sprites/crop_sprout.png',
-  './sprites/crop_mid.png',
-  './sprites/crop_ripe.png',
-  './sprites/ice_fishing.png',
-  './sprites/shell_clam.png',
-  './sprites/shell_crab.png',
-  './sprites/worker.png',
-  './sprites/snowman.png',
-  './sprites/lantern.png',
-  './sprites/ice_statue.png',
-  './sprites/animal_boar.png',
-  './sprites/pet_fox.png',
-  './sprites/pet_bear.png',
-  './audio/bgm.mp3',
+  './sprites/hero_idle.webp',
+  './sprites/hero_walk.webp',
+  './sprites/hero_attack.webp',
+  './sprites/pine.webp',
+  './sprites/worldtree.webp',
+  './sprites/bld_furnace.webp',
+  './sprites/bld_market.webp',
+  './sprites/bld_lumber.webp',
+  './sprites/bld_kitchen.webp',
+  './sprites/bld_housing.webp',
+  './sprites/bld_mine.webp',
+  './sprites/animal_deer.webp',
+  './sprites/animal_boar.webp',
+  './sprites/pet_fox.webp',
+  './sprites/pet_bear.webp',
+  './sprites/item_wood.webp',
+  './sprites/item_meat.webp',
+  './sprites/item_crop.webp',
+  './sprites/item_fish.webp',
+  './sprites/item_shell.webp',
+  './sprites/item_gold.webp',
+  './sprites/item_ore.webp',
+  './sprites/item_essence.webp',
+  './sprites/ore_node.webp',
+  './sprites/rock_snow.webp',
+  './sprites/stump.webp',
+  './sprites/greenhouse.webp',
+  './sprites/crop_sprout.webp',
+  './sprites/crop_mid.webp',
+  './sprites/crop_ripe.webp',
+  './sprites/ice_fishing.webp',
+  './sprites/shell_clam.webp',
+  './sprites/shell_crab.webp',
+  './sprites/worker.webp',
+  './sprites/snowman.webp',
+  './sprites/lantern.webp',
+  './sprites/ice_statue.webp',
 ];
 
 self.addEventListener('install', (e) => {
@@ -67,9 +66,8 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.pathname.startsWith('/api/')) return;
   if (url.origin !== location.origin) return;
 
-  const isAsset = /\.(png|jpg|jpeg|svg|webp|webmanifest)$/i.test(url.pathname) || url.pathname.includes('/sprites/') || url.pathname.includes('/icons/');
+  const isAsset = /\.(png|jpg|jpeg|webp|svg|webmanifest)$/i.test(url.pathname) || url.pathname.includes('/sprites/') || url.pathname.includes('/icons/');
   if (isAsset) {
-    // 이미지·아이콘: cache-first
     e.respondWith(
       caches.match(e.request).then((cached) => cached || fetch(e.request).then((res) => {
         if (res && res.ok) {
@@ -80,7 +78,6 @@ self.addEventListener('fetch', (e) => {
       }))
     );
   } else {
-    // HTML·JS·CSS: network-first (실패 시 캐시)
     e.respondWith(
       fetch(e.request).then((res) => {
         if (res && res.ok && res.type === 'basic') {

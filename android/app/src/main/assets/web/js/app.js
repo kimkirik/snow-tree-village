@@ -1,5 +1,5 @@
 // 설원의 세계수 — 메인 컨트롤러 (퀘스트 대화창 · 도움말 · 일시정지 · 등짐 유지 · 눈보라 결과)
-import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, ZONES, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, upgCost, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
+import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, ZONES, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, upgCost, bagCapForLevel, BAG_MAX_CAP, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
 import { SnowWorld } from './world.js';
 import { sfx, setMuted, unlock, startWind, stopWind, startBgm, pauseBgm } from './audio.js';
 import { icon } from './icons.js';
@@ -156,10 +156,16 @@ function renderQuestUI() {
     if (S && !visitData && S.tree < 10) {
       const c = treeCost(S.tree);
       const p = S.treeProg || {};
+      const parts = [];
       const remW = Math.max(0, (c.wood || 0) - (p.wood || 0));
       const remM = Math.max(0, (c.meat || 0) - (p.meat || 0));
       const remG = Math.max(0, (c.gold || 0) - (p.gold || 0));
-      trk.textContent = `목표 Lv.${S.tree + 1}: 목재 ${Math.min(remW, Math.floor(S.res.wood))}/${remW} · 고기 ${Math.min(remM, Math.floor(S.res.meat))}/${remM} · ${Math.min(remG, Math.floor(S.res.gold))}/${remG}G`;
+      const remE = Math.max(0, (c.essence || 0) - (p.essence || 0));
+      if (remW > 0) parts.push(`목재 ${Math.min(remW, Math.floor(S.res.wood))}/${remW}`);
+      if (remM > 0) parts.push(`고기 ${Math.min(remM, Math.floor(S.res.meat))}/${remM}`);
+      if (remG > 0) parts.push(`${Math.min(remG, Math.floor(S.res.gold))}/${remG}G`);
+      if (remE > 0) parts.push(`정수 ${Math.min(remE, Math.floor(S.res.essence))}/${remE}`);
+      trk.textContent = parts.length ? `목표 Lv.${S.tree + 1}: ${parts.join(' · ')}` : `세계수 Lv.${S.tree + 1} 성장 가능!`;
       trk.classList.remove('hidden');
     } else {
       trk.classList.add('hidden');
@@ -195,7 +201,7 @@ function advanceQuest(auto = false) {
   if (step.reward && !questDoneFlag) {
     if (step.reward.gold) { S.res.gold += step.reward.gold; S.stats.goldEarned += step.reward.gold; }
     if (step.reward.titlePoints) S.titlePoints += step.reward.titlePoints;
-    sfx.coin();
+    sfx.questDone();
     toast(`퀘스트 완료! ${step.rewardText}`, 'good');
   }
   if (auto) {
@@ -253,7 +259,7 @@ function renderHUD() {
     ['gold', fmt(S.res.gold)],
     ['essence', fmt(S.res.essence)],
   ];
-  $('#hud-res').innerHTML = chips.map(([k, val]) => `<span class="rchip" data-res="${k}"><img class="hud-ic" src="./sprites/item_${k}.png" alt="${RES[k].name}" />${val}</span>`).join('')
+  $('#hud-res').innerHTML = chips.map(([k, val]) => `<span class="rchip" data-res="${k}"><img class="hud-ic" src="./sprites/item_${k}.webp" alt="${RES[k].name}" />${val}</span>`).join('')
     + `<span class="rchip ${tCls}">${icon('temp', 14)}${Math.round(S.temp)}°C</span>`;
 
   if (world) $('#hud-bag').textContent = `등짐 ${world.player.bag.length}/${world.bagCap(S)}`;
@@ -314,29 +320,32 @@ function renderZonePrompt(zone, nextLv, cost) {
     el.innerHTML = '';
     return;
   }
+  const isTree = zone.id === 'worldtree';
   const entries = Object.entries(cost || {}).filter(([, v]) => v > 0);
   const canAfford = entries.every(([k, v]) => Math.floor(S.res[k] || 0) >= v);
-  const costText = entries.map(([k, v]) => {
+  const costText = entries.length ? entries.map(([k, v]) => {
     const have = Math.floor(S.res[k] || 0);
     const ok = have >= v;
     return `<span style="color:${ok ? '#9ef5c0' : '#ff9c9c'}">${RES[k]?.name || k} ${have}/${v}</span>`;
-  }).join(' · ');
+  }).join(' · ') : '추가 자원 불필요';
   el.innerHTML = `
     <div class="build-prompt-head">
-      <span>${esc(zone.name)} Lv.${nextLv} 건설</span>
-      <span class="small muted">${canAfford ? '건설 가능' : '자원 부족'}</span>
+      <span>${esc(zone.name)} Lv.${nextLv} ${isTree ? '성장' : '건설'}</span>
+      <span class="small muted">${canAfford ? (isTree ? '성장 가능' : '건설 가능') : '자원 부족'}</span>
     </div>
-    <div class="build-prompt-cost">필요 자원: ${costText}</div>
+    <div class="build-prompt-cost">소모 자원: ${costText}</div>
     <div class="build-prompt-btns">
       <button class="btn sm" data-bp="cancel">닫기</button>
-      <button class="btn primary sm" data-bp="build" ${canAfford ? '' : 'disabled'}>건설하기</button>
+      <button class="btn primary sm" data-bp="build" ${canAfford ? '' : 'disabled'}>${isTree ? '성장하기' : '건설하기'}</button>
     </div>`;
   el.classList.remove('hidden');
   el.querySelector('[data-bp="cancel"]').onclick = () => {
     el.classList.add('hidden');
   };
   el.querySelector('[data-bp="build"]').onclick = () => {
-    if (world && world.confirmZoneBuild(S, zone.id)) {
+    if (!world) return;
+    const ok = isTree ? world.confirmTreeUpgrade(S) : world.confirmZoneBuild(S, zone.id);
+    if (ok) {
       el.classList.add('hidden');
       saveState();
     }
@@ -414,8 +423,16 @@ function renderSheet() {
         const lv = S.upg[u.id] || 0;
         const cost = upgCost(u.id, lv);
         const max = lv >= u.max;
+        let desc = u.desc;
+        if (u.id === 'bag') {
+          const curCap = bagCapForLevel(lv);
+          const nextCap = bagCapForLevel(lv + 1);
+          desc = max
+            ? `현재 ${curCap}칸 · 최대 ${BAG_MAX_CAP}칸 달성`
+            : `현재 ${curCap}칸 → 다음 ${nextCap}칸 (최대 ${BAG_MAX_CAP}칸)`;
+        }
         return `<div class="card"><div class="row-sp">
-          <div class="grow"><b>${u.name}</b> <span class="pill">Lv.${lv}/${u.max}</span><div class="small muted">${u.desc}</div></div>
+          <div class="grow"><b>${u.name}</b> <span class="pill">Lv.${lv}/${u.max}</span><div class="small muted">${desc}</div></div>
           <button class="btn primary sm" data-upg="${u.id}" ${max || S.res.gold < cost ? 'disabled' : ''}>${max ? 'MAX' : `${fmt(cost)}G`}</button>
         </div></div>`;
       }).join('')}
@@ -444,7 +461,14 @@ function renderSheet() {
   } else if (activeSheet === 'rank') {
     const server = (rankState.list || []).filter((p) => p.id !== S.playerId);
     const me = { id: S.playerId, nickname: S.nickname, villageName: S.villageName, title: S.title, tree: S.tree, facTotal: facTotal(S), blizzards: S.stats.blizzards || 0, hearts: S.stats.heartsReceived || 0, power: myPower(S), me: true };
-    const all = [...server, ...NPC_VILLAGES, me];
+    const rawAll = [me, ...server, ...NPC_VILLAGES];
+    const dedupMap = new Map();
+    for (const p of rawAll) {
+      const k = `${String(p.nickname || '').trim().toLowerCase()}|${String(p.villageName || '').trim().toLowerCase()}`;
+      const prev = dedupMap.get(k);
+      if (!prev || (!prev.me && (p.me || p.power > prev.power))) dedupMap.set(k, p);
+    }
+    const all = [...dedupMap.values()];
     const sk = { power: 'power', tree: 'tree', hearts: 'hearts' }[rankSort];
     all.sort((a, b) => b[sk] - a[sk] || b.power - a.power);
     const myIdx = all.findIndex((p) => p.me);
@@ -718,7 +742,7 @@ function loop(now) {
           S.res.essence += ess; S.res.gold += gold; S.titlePoints += 15; S.stats.blizzards++;
           const newly = checkAch();
           const bzAch = newly.some((a) => a.id === 'first_blizzard');
-          sfx.success();
+          sfx.blizzardSurvive();
           modal('눈보라 생존 성공!', `
             <p>따뜻한 화로와 세계수 덕분에 눈보라를 무사히 버텨냈어요!</p>
             <p class="gold">획득 보상: 태양 정수 +${ess} · 골드 +${gold}G · 칭호 포인트 +15P</p>
@@ -938,6 +962,7 @@ function ensureWorld() {
       onResChange: flashRes,
       onActionStatus: renderActionStatus,
       onZonePrompt: renderZonePrompt,
+      onLoadingChange: (loading) => $('#loading-pill')?.classList.toggle('hidden', !loading),
     });
   }
   if (!loopStarted) { loopStarted = true; requestAnimationFrame(loop); }

@@ -1,5 +1,5 @@
 // 설원의 세계수 v2.2 — 반실사 3D 카툰 스프라이트 + 2.5D 물리 모션 + 라벨 충돌 회피 엔진
-import { ZONES, TREE_NAMES, treeCost, zoneCost } from './data.js';
+import { ZONES, TREE_NAMES, treeCost, zoneCost, bagCapForLevel } from './data.js';
 import { sfx } from './audio.js';
 import { bakeSnowTile, bakePineSprites, bakeOreSprite, bakeGlowSprite } from './sprites.js';
 
@@ -26,11 +26,19 @@ const LIGHT_PAL = {
   sakura: { glow: '255,150,200', glow2: '235,95,160', leaf1: '#ff9ec8', leaf2: '#e05b98', leaf3: '#ffe6f2', flower: '#fff9cc' },
 };
 
+const CORE_SPRITES = [
+  'hero_idle', 'hero_walk', 'hero_attack',
+  'pine', 'worldtree',
+  'bld_furnace', 'bld_market',
+  'animal_deer',
+  'item_wood', 'item_meat', 'item_crop', 'item_fish', 'item_shell', 'item_gold', 'item_ore', 'item_essence',
+];
+
 const TIME_STATES = [
-  { top: [195, 224, 255, 0.06], bot: [255, 244, 225, 0.04], night: 0.15, sunDx: 10 },
-  { top: [145, 76, 130, 0.18], bot: [255, 138, 86, 0.16], night: 0.55, sunDx: 18 },
-  { top: [12, 24, 68, 0.34], bot: [28, 46, 108, 0.2], night: 0.92, sunDx: -8 },
-  { top: [56, 72, 136, 0.2], bot: [245, 178, 152, 0.14], night: 0.42, sunDx: -14 },
+  { top: [195, 224, 255, 0.03], bot: [255, 244, 225, 0.02], night: 0.12, sunDx: 10 },
+  { top: [145, 76, 130, 0.08], bot: [255, 138, 86, 0.07], night: 0.45, sunDx: 18 },
+  { top: [12, 24, 68, 0.22], bot: [28, 46, 108, 0.12], night: 0.78, sunDx: -8 },
+  { top: [56, 72, 136, 0.10], bot: [245, 178, 152, 0.07], night: 0.35, sunDx: -14 },
 ];
 
 function lerp(a, b, k) { return a + (b - a) * k; }
@@ -44,7 +52,9 @@ export class SnowWorld {
     this.c = canvas;
     this.ctx = canvas.getContext('2d');
     this.hooks = hooks;
-    this.w = 0; this.h = 0; this.dpr = 1;
+    this.w = 0; this.h = 0; this.dpr = 1; this.zoom = 1;
+    this.vigGrad = null;
+    this.fogGradCache = {};
 
     this.sprites = {};
     this.spriteCache = {};
@@ -103,20 +113,35 @@ export class SnowWorld {
   }
 
   preloadSprites() {
-    for (const name of SPRITE_NAMES) {
+    let corePending = CORE_SPRITES.length;
+    this.hooks.onLoadingChange?.(true);
+    const loadOne = (name, isCore) => {
       const img = new Image();
       img.decoding = 'async';
-      img.onload = () => { this.sprites[name] = img; delete this.spriteCache[name]; };
-      img.onerror = () => { this.sprites[name] = null; };
-      img.src = `./sprites/${name}.png`;
-    }
+      const done = () => {
+        if (isCore) {
+          corePending--;
+          if (corePending <= 0) {
+            this.hooks.onLoadingChange?.(false);
+            const lazy = SPRITE_NAMES.filter((n) => !CORE_SPRITES.includes(n));
+            const runLazy = () => lazy.forEach((n) => loadOne(n, false));
+            if (window.requestIdleCallback) requestIdleCallback(runLazy, { timeout: 600 });
+            else setTimeout(runLazy, 350);
+          }
+        }
+      };
+      img.onload = () => { this.sprites[name] = img; delete this.spriteCache[name]; done(); };
+      img.onerror = () => { this.sprites[name] = null; done(); };
+      img.src = `./sprites/${name}.webp`;
+    };
+    CORE_SPRITES.forEach((n) => loadOne(n, true));
   }
 
-  // 표시 크기의 2~3배 픽셀 크기로 미리 고품질 리샘플한 오프스크린 캐시 반환
+  // 표시 크기의 최대 2배 픽셀 크기로 미리 고품질 리샘플한 오프스크린 캐시 반환 (DPR 상한 2)
   getScaledSprite(name, drawW, drawH) {
     const img = this.getSprite(name);
     if (!img) return null;
-    const mult = Math.min(3, Math.max(2, this.dpr || 2));
+    const mult = Math.min(2, Math.max(1.5, this.dpr || 2));
     const tw = Math.min(img.naturalWidth, Math.max(16, Math.round(drawW * mult)));
     const th = Math.min(img.naturalHeight, Math.max(16, Math.round(drawH * mult)));
     const key = `${name}:${tw}x${th}`;
@@ -243,8 +268,9 @@ export class SnowWorld {
       if (this.joy.active && e.pointerId === this.joy.id) {
         if (!this.joy.moved) {
           const rect = this.c.getBoundingClientRect();
-          const wx = this.cam.x + (e.clientX - rect.left - rect.width / 2);
-          const wy = this.cam.y + (e.clientY - rect.top - rect.height / 2);
+          const z = this.zoom || 1;
+          const wx = this.cam.x + (e.clientX - rect.left - rect.width / 2) / z;
+          const wy = this.cam.y + (e.clientY - rect.top - rect.height / 2) / z;
           const S = this.hooks.getState();
           const prevGoal = this.tapGoal;
           let picked = null;
@@ -279,7 +305,7 @@ export class SnowWorld {
             this.dropoffGuideUntil = performance.now() + 6500;
             this.tapGoal = null;
             this.moveTarget = null;
-            this.hooks.onToast('등짐이 가득 찼어요! 화살표 방향의 교역소(판매)나 세계수(성장)에 내려놓으세요.', 'bad');
+            this.hooks.onToast('등짐이 가득 찼어요! 교역소(판매)나 세계수(성장)에 내려놓거나, 강화 메뉴에서 등짐 가방 용량을 늘려 보세요.', 'bad');
           } else if (picked) {
             this.tapGoal = picked;
             this.moveTarget = { x: picked.x, y: picked.y + 18 };
@@ -311,16 +337,23 @@ export class SnowWorld {
 
   resize() {
     const r = this.c.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(10, Math.round(r.width)), h = Math.max(10, Math.round(r.height));
     if (w !== this.w || h !== this.h || dpr !== this.dpr) {
       if (dpr !== this.dpr) this.spriteCache = {};
       this.w = w; this.h = h; this.dpr = dpr;
+      this.zoom = w < 600 ? 0.8 : 1.0;
       this.c.width = w * dpr; this.c.height = h * dpr;
+      this.fogGradCache = {};
+      const vg = this.ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.75);
+      vg.addColorStop(0, 'rgba(200,225,255,0)');
+      vg.addColorStop(1, 'rgba(175,212,255,0.45)');
+      this.vigGrad = vg;
+      const areaScale = Math.min(1.4, Math.max(0.55, (w * h) / (390 * 844)));
       const cfg = [
-        { count: 42, rMin: 0.9, rMax: 1.5, vy: 20, alpha: 0.42 },
-        { count: 36, rMin: 1.6, rMax: 2.5, vy: 40, alpha: 0.72 },
-        { count: 18, rMin: 2.8, rMax: 4.2, vy: 68, alpha: 0.92 },
+        { count: Math.round(24 * areaScale), rMin: 0.9, rMax: 1.5, vy: 20, alpha: 0.40 },
+        { count: Math.round(20 * areaScale), rMin: 1.6, rMax: 2.5, vy: 40, alpha: 0.66 },
+        { count: Math.round(11 * areaScale), rMin: 2.6, rMax: 3.8, vy: 68, alpha: 0.80 },
       ];
       this.snowLayers = cfg.map((cf) => Array.from({ length: cf.count }, () => ({
         x: Math.random() * w, y: Math.random() * h,
@@ -332,7 +365,7 @@ export class SnowWorld {
     }
   }
 
-  bagCap(S) { return 12 + (S?.upg?.bag || 0) * 5; }
+  bagCap(S) { return bagCapForLevel(S?.upg?.bag || 0); }
   moveSpeed(S) { return 172 + (S?.upg?.speed || 0) * 14; }
   axePower(S) { return 1 + (S?.upg?.axe || 0) * 0.45; }
 
@@ -751,7 +784,8 @@ export class SnowWorld {
       if (!canCarry && d.age > 0.25 && dist < 44 && performance.now() - this.fullBagToastAt > 3000) {
         this.fullBagToastAt = performance.now();
         this.dropoffGuideUntil = performance.now() + 6500;
-        this.hooks.onToast('등짐이 가득 찼어요! 화살표 방향의 교역소(판매)나 세계수(성장)에 내려놓으세요.', 'bad');
+        sfx.bagFull();
+        this.hooks.onToast('등짐이 가득 찼어요! 교역소(판매)나 세계수(성장)에 내려놓거나, 강화 메뉴에서 등짐 가방 용량을 늘려 보세요.', 'bad');
       }
       if (d.age > 0.16 && dist < 88 && canCarry) d.magnet = true;
       else if (!canCarry) d.magnet = false;
@@ -766,8 +800,10 @@ export class SnowWorld {
             S.res.meat = (S.res.meat || 0) + 1;
             this.addFloater(p.x, p.y - 54, '+1 고기 (마을 창고)', '#ff9486');
           } else {
+            if (p.bag.length >= cap) { d.magnet = false; continue; }
             p.bag.push(d.type); S.res[d.type] = (S.res[d.type] || 0) + 1; S.bag = [...p.bag];
             if (d.type === 'wood') {
+              sfx.woodGain();
               this.addFloater(p.x, p.y - 58, '+1 목재', '#ffe599');
               this.hooks.onResChange?.('wood', 1, '소나무 벌목');
             }
@@ -804,52 +840,80 @@ export class SnowWorld {
       }
     }
 
-    if (S.tree < 10 && Math.hypot(p.x - 0, p.y - 46) < 44 && this.zoneDepositAcc <= 0) {
+    let nearPadZone = null;
+    let nearNextLv = 0;
+    let nearCost = null;
+
+    if (S.tree < 10 && Math.hypot(p.x - 0, p.y - 46) < 44) {
       const cost = treeCost(S.tree);
-      if (!S.treeProg) S.treeProg = {};
-      const needKey = Object.keys(cost).find((k) => cost[k] > 0 && (S.treeProg[k] || 0) < cost[k] && (S.res[k] || 0) >= 1);
-      if (needKey) {
-        const step = Math.min(Math.max(1, Math.ceil(cost[needKey] / 12)), cost[needKey] - (S.treeProg[needKey] || 0), Math.floor(S.res[needKey]));
-        S.res[needKey] -= step;
-        for (let c = 0; c < step; c++) { const bi = p.bag.indexOf(needKey); if (bi >= 0) p.bag.splice(bi, 1); }
-        S.bag = [...p.bag];
-        S.treeProg[needKey] = (S.treeProg[needKey] || 0) + step;
-        if (needKey === 'wood') this.hooks.onResChange?.('wood', -step, `세계수 Lv.${S.tree + 1} 성장`);
-        this.zoneDepositAcc = 0.09; sfx.throwItem();
-        this.spawnFlying(p.x, p.y - 36, 0, -45, needKey, () => {
-          const done = Object.entries(cost).every(([k, v]) => (S.treeProg[k] || 0) >= v);
-          if (done) {
-            S.tree++; S.treeProg = {}; sfx.levelUp(); this.cam.shake = 5;
-            this.spawnParticles(0, -65, '#ffe066', 32, 170, 'spark');
-            this.addFloater(0, -110, `세계수 Lv.${S.tree} ${TREE_NAMES[S.tree]}!`, '#ffd84d');
-            this.hooks.onToast(`세계수가 Lv.${S.tree} (${TREE_NAMES[S.tree]})로 성장했어요!`, 'good');
-            this.hooks.onAch(); this.hooks.onSyncDirty();
+      const prog = S.treeProg || {};
+      const rem = {};
+      for (const [k, v] of Object.entries(cost)) {
+        const left = Math.max(0, v - (prog[k] || 0));
+        if (left > 0) rem[k] = left;
+      }
+      nearPadZone = { id: 'worldtree', name: '세계수', color: '#ffd84d' };
+      nearNextLv = S.tree + 1;
+      nearCost = rem;
+    } else {
+      const maxLv = Math.min(15, S.tree * 2 + 1);
+      for (const z of ZONES) {
+        const padX = z.x, padY = z.y + (z.id === 'market' ? -44 : 44);
+        if (Math.hypot(p.x - padX, p.y - padY) < 40) {
+          const lv = S.fac[z.id] || 0;
+          if (lv < maxLv) {
+            nearPadZone = z;
+            nearNextLv = lv + 1;
+            nearCost = zoneCost(z.id, lv);
+            break;
           }
-          this.hooks.onHUD();
-        });
+        }
       }
     }
 
-    let nearPadZone = null;
-    const maxLv = Math.min(15, S.tree * 2 + 1);
-    for (const z of ZONES) {
-      const padX = z.x, padY = z.y + (z.id === 'market' ? -44 : 44);
-      if (Math.hypot(p.x - padX, p.y - padY) < 40) {
-        const lv = S.fac[z.id] || 0;
-        if (lv < maxLv) { nearPadZone = z; break; }
-      }
-    }
     if (nearPadZone) {
       if (this.activePadZoneId !== nearPadZone.id) {
         this.activePadZoneId = nearPadZone.id;
-        const lv = S.fac[nearPadZone.id] || 0;
-        const cost = zoneCost(nearPadZone.id, lv);
-        this.hooks.onZonePrompt?.(nearPadZone, lv + 1, cost);
+        this.hooks.onZonePrompt?.(nearPadZone, nearNextLv, nearCost);
       }
     } else if (this.activePadZoneId) {
       this.activePadZoneId = null;
       this.hooks.onZonePrompt?.(null);
     }
+  }
+
+  confirmTreeUpgrade(S) {
+    if (!S || S.tree >= 10) return false;
+    const cost = treeCost(S.tree);
+    const prog = S.treeProg || {};
+    const rem = {};
+    for (const [k, v] of Object.entries(cost)) {
+      const left = Math.max(0, v - (prog[k] || 0));
+      if (left > 0) rem[k] = left;
+    }
+    const lacking = Object.entries(rem).find(([k, v]) => Math.floor(S.res[k] || 0) < v);
+    if (lacking) return false;
+
+    const p = this.player;
+    const spentParts = [];
+    for (const [k, v] of Object.entries(rem)) {
+      S.res[k] -= v;
+      for (let c = 0; c < v; c++) { const bi = p.bag.indexOf(k); if (bi >= 0) p.bag.splice(bi, 1); }
+      spentParts.push(`${k === 'wood' ? '목재' : k === 'meat' ? '고기' : k === 'gold' ? '골드' : '정수'} -${v}`);
+      if (k === 'wood' && v > 0) this.hooks.onResChange?.('wood', -v, `세계수 Lv.${S.tree + 1} 성장`);
+    }
+    S.bag = [...p.bag];
+    S.tree++;
+    S.treeProg = {};
+    sfx.levelUp();
+    this.cam.shake = 5;
+    this.spawnParticles(0, -65, '#ffe066', 32, 170, 'spark');
+    this.addFloater(0, -110, `세계수 Lv.${S.tree} ${TREE_NAMES[S.tree]}!`, '#ffd84d');
+    this.hooks.onToast(`세계수 Lv.${S.tree} (${TREE_NAMES[S.tree]}) 성장! (${spentParts.join(' · ')})`, 'good');
+    this.hooks.onAch();
+    this.hooks.onSyncDirty();
+    this.hooks.onHUD();
+    return true;
   }
 
   confirmZoneBuild(S, zoneId) {
@@ -985,21 +1049,27 @@ export class SnowWorld {
     ctx.imageSmoothingQuality = 'high';
     this.labels = [];
 
+    const z = this.zoom || 1;
     const sx = (Math.random() - 0.5) * this.cam.shake;
     const sy = (Math.random() - 0.5) * this.cam.shake;
-    const ox = Math.round(W / 2 - this.cam.x + sx);
-    const oy = Math.round(H / 2 - this.cam.y + sy);
+    const ox = Math.round(W / 2 - this.cam.x * z + sx);
+    const oy = Math.round(H / 2 - this.cam.y * z + sy);
+    const halfVW = W / (2 * z) + 170;
+    const halfVH = H / (2 * z) + 190;
+    const inView = (wx, wy, pad = 0) => Math.abs(wx - this.cam.x) <= halfVW + pad && Math.abs(wy - this.cam.y) <= halfVH + pad;
 
     ctx.save();
     ctx.translate(ox, oy);
+    ctx.scale(z, z);
     const pat = this.getSnowPattern(style.sky || 'aurora');
     ctx.fillStyle = pat || '#dce8fa';
-    ctx.fillRect(-ox - 20, -oy - 20, W + 40, H + 40);
+    ctx.fillRect(this.cam.x - halfVW, this.cam.y - halfVH, halfVW * 2, halfVH * 2);
 
     this.drawGround(ctx, view, lp, t);
     this.drawFarmAndSea(ctx, t);
 
     for (const fp of this.footprints) {
+      if (!inView(fp.x, fp.y)) continue;
       ctx.fillStyle = `rgba(98, 128, 178, ${Math.min(0.36, fp.life * 0.1)})`;
       ctx.beginPath(); ctx.ellipse(fp.x, fp.y, fp.r, fp.r * 0.6, 0, 0, 6.29); ctx.fill();
     }
@@ -1012,22 +1082,24 @@ export class SnowWorld {
       ctx.restore();
     }
     if (!visit && !demo) this.drawGuideMarker(ctx, t);
-    for (const d of this.drops) this.drawItemIcon(ctx, d.x, d.y - d.z, d.type, 1.0);
+    for (const d of this.drops) if (inView(d.x, d.y)) this.drawItemIcon(ctx, d.x, d.y - d.z, d.type, 1.0);
 
     const drawList = [];
     drawList.push({ y: 0, fn: () => this.drawWorldTree(ctx, view.tree || 1, lp, t, atm) });
-    for (const z of ZONES) {
-      const lv = (view.fac && view.fac[z.id]) || 0;
-      drawList.push({ y: z.y, fn: () => this.drawZoneBuilding(ctx, z, lv, t, atm) });
+    for (const zn of ZONES) {
+      if (!inView(zn.x, zn.y, 80)) continue;
+      const lv = (view.fac && view.fac[zn.id]) || 0;
+      drawList.push({ y: zn.y, fn: () => this.drawZoneBuilding(ctx, zn, lv, t, atm) });
     }
-    for (const rk of this.rocks) drawList.push({ y: rk.y, fn: () => this.drawRock(ctx, rk, atm) });
+    for (const rk of this.rocks) if (inView(rk.x, rk.y)) drawList.push({ y: rk.y, fn: () => this.drawRock(ctx, rk, atm) });
     for (const tr of this.trees) {
+      if (!inView(tr.x, tr.y, 40)) continue;
       if (!tr.dead) drawList.push({ y: tr.y, fn: () => this.drawPine(ctx, tr, t, atm) });
       else drawList.push({ y: tr.y, fn: () => this.drawStump(ctx, tr, atm) });
     }
-    drawList.push({ y: 185, fn: () => this.drawGreenhouse(ctx, -430, 185, atm) });
-    for (const an of this.animals) if (!an.dead) drawList.push({ y: an.y, fn: () => this.drawAnimal(ctx, an, atm) });
-    for (const o of this.ores) if (!o.dead) drawList.push({ y: o.y, fn: () => this.drawOre(ctx, o, t, atm) });
+    if (inView(-430, 185, 80)) drawList.push({ y: 185, fn: () => this.drawGreenhouse(ctx, -430, 185, atm) });
+    for (const an of this.animals) if (!an.dead && inView(an.x, an.y)) drawList.push({ y: an.y, fn: () => this.drawAnimal(ctx, an, atm) });
+    for (const o of this.ores) if (!o.dead && inView(o.x, o.y)) drawList.push({ y: o.y, fn: () => this.drawOre(ctx, o, t, atm) });
     if (decor.includes('snowman')) drawList.push({ y: 40, fn: () => this.drawSnowman(ctx, -95, 40, atm) });
     if (decor.includes('ice_statue')) drawList.push({ y: 40, fn: () => this.drawIceStatue(ctx, 95, 40, t, atm) });
     if (decor.includes('lanterns')) {
@@ -1105,13 +1177,19 @@ export class SnowWorld {
     }
     ctx.restore();
 
-    // 시간대별 대기 안개
-    const fog = ctx.createLinearGradient(0, 0, 0, H);
-    fog.addColorStop(0, `rgba(${Math.round(atm.top[0])},${Math.round(atm.top[1])},${Math.round(atm.top[2])},${atm.top[3].toFixed(3)})`);
-    fog.addColorStop(1, `rgba(${Math.round(atm.bot[0])},${Math.round(atm.bot[1])},${Math.round(atm.bot[2])},${atm.bot[3].toFixed(3)})`);
+    // 시간대별 대기 안개 (캐시된 그라디언트 재사용)
+    const fogKey = `${Math.round(atm.top[0])},${Math.round(atm.top[1])},${atm.top[3].toFixed(2)},${atm.bot[3].toFixed(2)}`;
+    let fog = this.fogGradCache[fogKey];
+    if (!fog) {
+      if (Object.keys(this.fogGradCache).length > 32) this.fogGradCache = {};
+      fog = ctx.createLinearGradient(0, 0, 0, H);
+      fog.addColorStop(0, `rgba(${Math.round(atm.top[0])},${Math.round(atm.top[1])},${Math.round(atm.top[2])},${atm.top[3].toFixed(3)})`);
+      fog.addColorStop(1, `rgba(${Math.round(atm.bot[0])},${Math.round(atm.bot[1])},${Math.round(atm.bot[2])},${atm.bot[3].toFixed(3)})`);
+      this.fogGradCache[fogKey] = fog;
+    }
     ctx.fillStyle = fog; ctx.fillRect(0, 0, W, H);
 
-    // 3겹 원근 눈 내림
+    // 3겹 원근 눈 내림 (객체 풀 재사용 + 알파 0.80 이하)
     const bz = this.blizzardAlpha;
     const flakeCol = style.sky === 'blossom' && bz < 0.3 ? '#ffe0f0' : '#ffffff';
     for (let li = 0; li < this.snowLayers.length; li++) {
@@ -1130,14 +1208,17 @@ export class SnowWorld {
     ctx.globalAlpha = 1;
 
     if (bz > 0.02) {
-      ctx.strokeStyle = `rgba(240, 248, 255, ${0.32 * bz})`; ctx.lineWidth = 1.4;
-      for (let i = 0; i < 26; i++) {
+      ctx.strokeStyle = `rgba(240, 248, 255, ${0.28 * bz})`; ctx.lineWidth = 1.4;
+      for (let i = 0; i < 20; i++) {
         const x = ((i * 97 + t * 920) % (W + 180)) - 90, y = (i * 53 + t * 240) % H;
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 75, y + 14); ctx.stroke();
       }
-      const vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
-      vig.addColorStop(0, 'rgba(200,225,255,0)'); vig.addColorStop(1, `rgba(175,212,255,${0.48 * bz})`);
-      ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
+      if (this.vigGrad) {
+        ctx.globalAlpha = Math.min(1, bz);
+        ctx.fillStyle = this.vigGrad;
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = 1;
+      }
     }
 
     // 가상 조이스틱 또는 하단 튜토리얼 알약 (measureText + 두 줄 줄바꿈 + 터치 구분)
@@ -1338,7 +1419,7 @@ export class SnowWorld {
       this.drawSinglePad(ctx, 0, 46, 34, '#ffd84d', cur / Math.max(1, tot), `세계수 Lv.${S.tree + 1}`, this.needText(cost, prog), pulse);
     }
     const mkt = ZONES.find((z) => z.id === 'market');
-    this.drawSinglePad(ctx, mkt.x, mkt.y + 44, 34, '#63df98', 0, '자원 판매', '서면 골드 획득!', pulse);
+    this.drawSinglePad(ctx, mkt.x, mkt.y + 44, 34, '#63df98', 0, '자원 판매', '팔면 골드 획득!', pulse);
     const maxLv = Math.min(15, S.tree * 2 + 1);
     for (const z of ZONES) {
       const lv = S.fac[z.id] || 0;

@@ -18,11 +18,11 @@ export function bakeSnowTile(theme = 'aurora') {
   const ctx = c.getContext('2d');
   const r = rng(1001 + theme.charCodeAt(0));
   const pal = {
-    aurora: ['#dce8fa', '#cddcf3', '#eef5ff', '#b3c7e6'],
-    dawn: ['#f3e2dc', '#e5ccd2', '#fff3ee', '#c9a9b9'],
-    meteor: ['#cad9f4', '#b6c9ea', '#e6f0ff', '#92abd6'],
-    blossom: ['#f3e3f0', '#e3cce2', '#fff2fa', '#c5a5c9'],
-  }[theme] || ['#dce8fa', '#cddcf3', '#eef5ff', '#b3c7e6'];
+    aurora: ['#dce8fa', '#c8daf3', '#eef5ff', '#b9cbe8'],
+    dawn: ['#f3e2dc', '#e2c5ce', '#fff3ee', '#c5a1b4'],
+    meteor: ['#cad9f4', '#b1c5e8', '#e6f0ff', '#8ea8d6'],
+    blossom: ['#f3e3f0', '#e0c6df', '#fff2fa', '#c19fc6'],
+  }[theme] || ['#dce8fa', '#c8daf3', '#eef5ff', '#b9cbe8'];
 
   ctx.fillStyle = pal[0];
   ctx.fillRect(0, 0, S, S);
@@ -172,9 +172,9 @@ export function bakeGlowSprite(rgb) {
   const c = off(S, S);
   const ctx = c.getContext('2d');
   const g = ctx.createRadialGradient(S / 2, S / 2, 4, S / 2, S / 2, S / 2);
-  g.addColorStop(0, `rgba(${rgb}, 0.9)`);
-  g.addColorStop(0.35, `rgba(${rgb}, 0.42)`);
-  g.addColorStop(0.7, `rgba(${rgb}, 0.12)`);
+  g.addColorStop(0, `rgba(${rgb}, 0.62)`);
+  g.addColorStop(0.35, `rgba(${rgb}, 0.28)`);
+  g.addColorStop(0.7, `rgba(${rgb}, 0.08)`);
   g.addColorStop(1, `rgba(${rgb}, 0)`);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, S, S);

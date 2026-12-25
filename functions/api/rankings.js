@@ -17,23 +17,31 @@ export async function onRequestGet({ request, env }) {
   }
 
   const { results } = await env.DB.prepare(
-    `SELECT id, nickname, village_name, title, tree_level, fac_total, blizzards, hearts, power
+    `SELECT id, nickname, village_name, title, tree_level, fac_total, blizzards, hearts, power, updated_at
      FROM players
      ORDER BY ${ORDER_SQL[sort]}
-     LIMIT 50`
+     LIMIT 100`
   ).all();
 
-  const players = (results || []).map((r) => ({
-    id: r.id,
-    nickname: r.nickname,
-    villageName: r.village_name,
-    title: r.title || '',
-    tree: r.tree_level,
-    facTotal: r.fac_total,
-    blizzards: r.blizzards,
-    hearts: r.hearts,
-    power: r.power,
-  }));
+  const seen = new Set();
+  const players = [];
+  for (const r of (results || [])) {
+    const key = `${String(r.nickname || '').trim().toLowerCase()}|${String(r.village_name || '').trim().toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    players.push({
+      id: r.id,
+      nickname: r.nickname,
+      villageName: r.village_name,
+      title: r.title || '',
+      tree: r.tree_level,
+      facTotal: r.fac_total,
+      blizzards: r.blizzards,
+      hearts: r.hearts,
+      power: r.power,
+    });
+    if (players.length >= 50) break;
+  }
 
   return json(
     { players, sort, updatedAt: Date.now() },

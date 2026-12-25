@@ -45,10 +45,19 @@ export function zoneCost(id, lv) {
   return out;
 }
 
+export const BAG_BASE_CAP = 12;
+export const BAG_STEP = 5;
+export const BAG_MAX_LV = 15;
+export const BAG_MAX_CAP = BAG_BASE_CAP + BAG_MAX_LV * BAG_STEP;
+export function bagCapForLevel(lv = 0) {
+  const clamped = Math.max(0, Math.min(BAG_MAX_LV, Math.floor(lv || 0)));
+  return BAG_BASE_CAP + clamped * BAG_STEP;
+}
+
 // 플레이어 장비/능력 업그레이드 (골드로 구매)
 export const UPGRADES = [
   { id: 'axe', name: '강철 도끼 & 창', desc: '벌목·사냥·채광 데미지 증가', max: 15, baseGold: 25, mult: 1.55 },
-  { id: 'bag', name: '등짐 가방', desc: '한 번에 들고 나를 수 있는 최대 수량 +5', max: 15, baseGold: 30, mult: 1.5 },
+  { id: 'bag', name: '등짐 가방', desc: '한 번에 들고 나를 수 있는 최대 수량 +5', max: BAG_MAX_LV, baseGold: 30, mult: 1.5 },
   { id: 'speed', name: '설원 설피(부츠)', desc: '캐릭터 이동 속도 증가', max: 10, baseGold: 35, mult: 1.6 },
   { id: 'workers', name: '일꾼 고용', desc: '직접 뛰어다니며 벌목·사냥하는 AI 일꾼 +1', max: 8, baseGold: 60, mult: 1.75 },
 ];
