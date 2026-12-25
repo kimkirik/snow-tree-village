@@ -71,6 +71,7 @@ function newState(nickname, villageName) {
     tutDone: false,
     tutChopStart: 0,
     seenCamps: {},
+    buildingTasks: {},
     stats: { treesChopped: 0, hunted: 0, harvested: 0, seaCaught: 0, trades: 0, goldEarned: 0, blizzards: 0, heartsSent: 0, heartsReceived: 0, comments: 0, bestRank: 0 },
     achievements: {},
     style: { sky: 'aurora', light: 'gold', decor: [] },
@@ -386,16 +387,21 @@ function renderZonePrompt(zone, nextLv, cost) {
     ? `<div class="build-prompt-cost" style="color:#ffe599">성장 게이지: <b>${tp.curPct}% → ${tp.nextPct}%</b> (+${tp.deltaPct}%)</div>`
     : '';
   const curLv = isTree ? S.tree : (S.fac[zone.id] || 0);
-  const titleSuffix = isPlace ? '' : (isTree ? ` Lv.${curLv} → Lv.${nextLv}` : (curLv === 0 ? ' (미건설)' : ` Lv.${curLv} → Lv.${nextLv}`));
+  const task = S.buildingTasks?.[zone.id];
+  const taskPct = task ? Math.min(100, Math.round(((Date.now() - task.startedAt) / task.durationMs) * 100)) : 0;
+  const taskLeft = task ? Math.max(0, Math.ceil((task.durationMs - (Date.now() - task.startedAt)) / 1000)) : 0;
+  const titleSuffix = task ? ` Lv.${task.targetLv} 공사 중 (${taskPct}%)` : (isPlace ? '' : (isTree ? ` Lv.${curLv} → Lv.${nextLv}` : (curLv === 0 ? ' (미건설)' : ` Lv.${curLv} → Lv.${nextLv}`)));
   const actionBtn = isPlace
     ? `<button class="btn primary sm" data-bp="move">이동하기</button>`
-    : `<button class="btn primary sm" data-bp="build" ${canAfford ? '' : 'disabled'}>${isTree ? '바치기 (성장)' : (curLv === 0 ? '건설하기' : '강화하기')}</button>`;
+    : task
+      ? `<button class="btn primary sm" disabled>공사 중 (${taskLeft}초)</button>`
+      : `<button class="btn primary sm" data-bp="build" ${canAfford ? '' : 'disabled'}>${isTree ? '바치기 (성장)' : (curLv === 0 ? '건설하기' : '강화하기')}</button>`;
   const moveBtn = !isPlace && zone.moveTarget ? `<button class="btn sm" data-bp="move">이동</button>` : '';
 
   el.innerHTML = `
     <div class="build-prompt-head">
       <span>${esc(zone.name)}${titleSuffix}</span>
-      <span class="small muted">${isPlace ? '시설 안내' : (canAfford ? (isTree ? '바치기 가능' : '건설 가능') : '자원 부족')}</span>
+      <span class="small muted">${task ? '완료 후 바치기 가능' : (isPlace ? '시설 안내' : (canAfford ? (isTree ? '바치기 가능' : '건설 가능') : '자원 부족'))}</span>
     </div>
     <div class="build-prompt-cost"><b>1. 하는 일:</b> ${esc(info.role || zone.desc || '')}</div>
     <div class="build-prompt-cost"><b>2. 갖다줄 것:</b> ${giveHtml}</div>

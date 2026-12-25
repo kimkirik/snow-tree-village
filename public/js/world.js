@@ -140,11 +140,11 @@ export class SnowWorld {
     CORE_SPRITES.forEach((n) => loadOne(n, true));
   }
 
-  // 표시 크기의 물리 픽셀(dpr * zoom)에 1:1 정확히 맞춘 고품질 오프스크린 캐시 반환 (선명 + 60fps!)
+  // 표시 크기의 2배 고정 오프스크린 캐시 반환 (선명 + 60fps!)
   getScaledSprite(name, drawW, drawH) {
     const img = this.getSprite(name);
     if (!img) return null;
-    const mult = Math.min(2, Math.max(1.25, (this.dpr || 2) * (this.zoom || 1)));
+    const mult = 2.0;
     const tw = Math.min(img.naturalWidth, Math.max(16, Math.round(drawW * mult)));
     const th = Math.min(img.naturalHeight, Math.max(16, Math.round(drawH * mult)));
     const key = `${name}:${tw}x${th}`;
@@ -184,7 +184,7 @@ export class SnowWorld {
 
   // 시트 프레임을 한 번만 오프스크린 캔버스로 미리 슬라이스·축소 캐시 (매 프레임 2688×512 리샘플링 제거!)
   getSheetFrame(cache, keyName, cellW, cellH, idx, drawW, drawH) {
-    const mult = Math.min(2, Math.max(1.25, (this.dpr || 2) * (this.zoom || 1)));
+    const mult = 2.0;
     const tw = Math.max(16, Math.round(drawW * mult));
     const th = Math.max(16, Math.round(drawH * mult));
     const k = `${idx}:${tw}x${th}`;
@@ -610,6 +610,7 @@ export class SnowWorld {
       this.handleDrops(S, dt);
       this.handleZones(S, dt);
       this.updateWorkers(S, dt, rt);
+      this.updateBuildingTasks(S, now, dt);
       if (this.treePulse > 0) this.treePulse = Math.max(0, this.treePulse - dt * 2.0);
       if (this.hooks.onCampMeet) {
         for (const [cid, cinfo] of Object.entries(CAMP_INFO)) {
@@ -970,8 +971,55 @@ export class SnowWorld {
     }
   }
 
+  updateBuildingTasks(S, now, dt) {
+    if (!S || !S.buildingTasks) return;
+    for (const [id, task] of Object.entries(S.buildingTasks)) {
+      if (!task) { delete S.buildingTasks[id]; continue; }
+      const elapsed = now - task.startedAt;
+      if (Math.random() < dt * 6) {
+        const isTree = id === 'worldtree';
+        const z = isTree ? { x: 0, y: 0, color: '#ffe066' } : ZONES.find((item) => item.id === id);
+        if (z) {
+          this.spawnParticles(z.x + (Math.random() - 0.5) * 44, z.y - 26, isTree ? '#ffe066' : '#f2ede0', 1, 48, isTree ? 'spark' : 'puff');
+        }
+      }
+      if (elapsed >= task.durationMs) {
+        delete S.buildingTasks[id];
+        if (id === 'worldtree') {
+          S.tree = task.targetLv;
+          S.treeProg = {};
+          this.treePulse = 1.0;
+          sfx.levelUp();
+          this.cam.shake = 5;
+          this.spawnParticles(0, -65, '#ffe066', 34, 175, 'spark');
+          this.addFloater(0, -110, `세계수 Lv.${S.tree} ${TREE_NAMES[S.tree]}!`, '#ffd84d');
+          this.hooks.onToast(`세계수 Lv.${S.tree} (${TREE_NAMES[S.tree]}) 성장 완료!`, 'good');
+        } else {
+          const z = ZONES.find((item) => item.id === id);
+          S.fac[id] = task.targetLv;
+          if (S.zoneProg) S.zoneProg[id] = {};
+          sfx.upgrade();
+          this.cam.shake = 4.5;
+          if (z) {
+            this.spawnParticles(z.x, z.y - 30, z.color, 24, 135, 'spark');
+            this.addFloater(z.x, z.y - 68, `${z.name} Lv.${S.fac[id]} 완공!`, '#9ef5c0');
+          }
+          this.hooks.onToast(`${task.name} Lv.${task.targetLv} 완공되었어요!`, 'good');
+        }
+        this.hooks.onAch();
+        this.hooks.onSyncDirty();
+        this.hooks.onHUD();
+      }
+    }
+  }
+
   confirmTreeUpgrade(S) {
     if (!S || S.tree >= 10) return false;
+    if (!S.buildingTasks) S.buildingTasks = {};
+    if (S.buildingTasks.worldtree) {
+      this.hooks.onToast('세계수가 지금 성장 중이에요! 완료될 때까지 기다려 주세요.', 'bad');
+      return false;
+    }
     const cost = treeCost(S.tree);
     if (!S.treeProg) S.treeProg = {};
     const prog = S.treeProg;
@@ -1007,21 +1055,17 @@ export class SnowWorld {
     const allDone = Object.entries(cost).every(([k, v]) => v <= 0 || (prog[k] || 0) >= v);
 
     if (allDone) {
-      S.tree++;
-      S.treeProg = {};
-      sfx.levelUp();
-      this.cam.shake = 5;
-      this.spawnParticles(0, -65, '#ffe066', 32, 170, 'spark');
-      this.addFloater(0, -110, `세계수 Lv.${S.tree} ${TREE_NAMES[S.tree]}!`, '#ffd84d');
-      this.hooks.onToast(`세계수 Lv.${S.tree} (${TREE_NAMES[S.tree]}) 성장 완료! (${spentParts.join(' · ')})`, 'good');
+      S.buildingTasks.worldtree = { id: 'worldtree', name: '세계수', targetLv: S.tree + 1, startedAt: Date.now(), durationMs: 5000 };
+      sfx.upgrade();
+      this.spawnParticles(0, -55, '#ffe066', 18, 120, 'spark');
+      this.addFloater(0, -104, `세계수 Lv.${S.tree + 1} 성장 공사 중!`, '#ffd84d');
+      this.hooks.onToast(`세계수 Lv.${S.tree + 1} 성장을 시작했어요! (5초 후 완료 · ${spentParts.join(' · ')})`, 'good');
     } else {
       sfx.upgrade();
       this.spawnParticles(0, -55, '#ffe066', 14, 110, 'spark');
       this.addFloater(0, -96, `성장 ${curPct}% → ${nextPct}%`, '#ffe066');
       this.hooks.onToast(`세계수에 바쳤어요 (${spentParts.join(' · ')}) · 게이지 ${curPct}% → ${nextPct}%`, 'good');
     }
-    this.hooks.onAch();
-    this.hooks.onSyncDirty();
     this.hooks.onHUD();
     return true;
   }
@@ -1029,6 +1073,11 @@ export class SnowWorld {
   confirmZoneBuild(S, zoneId) {
     const z = ZONES.find((item) => item.id === zoneId);
     if (!z || !S) return false;
+    if (!S.buildingTasks) S.buildingTasks = {};
+    if (S.buildingTasks[zoneId]) {
+      this.hooks.onToast(`${z.name}은(는) 지금 공사 중이에요! 완료 후 강화할 수 있어요.`, 'bad');
+      return false;
+    }
     const lv = S.fac[z.id] || 0;
     const maxLv = Math.min(15, S.tree * 2 + 1);
     if (lv >= maxLv) return false;
@@ -1040,17 +1089,15 @@ export class SnowWorld {
     for (const [k, v] of Object.entries(cost)) {
       S.res[k] -= v;
       for (let c = 0; c < v; c++) { const bi = p.bag.indexOf(k); if (bi >= 0) p.bag.splice(bi, 1); }
-      if (k === 'wood' && v > 0) this.hooks.onResChange?.('wood', -v, `${z.name} Lv.${lv + 1} 건설`);
+      if (k === 'wood' && v > 0) this.hooks.onResChange?.('wood', -v, `${z.name} Lv.${lv + 1} 공사 시작`);
     }
     S.bag = [...p.bag];
-    if (!S.zoneProg) S.zoneProg = {};
-    S.zoneProg[z.id] = {};
-    S.fac[z.id] = lv + 1;
-    sfx.upgrade(); this.cam.shake = 4.5;
-    this.spawnParticles(z.x, z.y - 30, z.color, 22, 130, 'spark');
-    this.addFloater(z.x, z.y - 64, `${z.name} Lv.${S.fac[z.id]}!`, '#9ef5c0');
-    this.hooks.onToast(`${z.name} Lv.${S.fac[z.id]} 완성!`, 'good');
-    this.hooks.onAch(); this.hooks.onSyncDirty(); this.hooks.onHUD();
+    S.buildingTasks[zoneId] = { id: zoneId, name: z.name, targetLv: lv + 1, startedAt: Date.now(), durationMs: 5000 };
+    sfx.chop();
+    this.spawnParticles(z.x, z.y - 26, '#ffe599', 14, 95, 'spark');
+    this.addFloater(z.x, z.y - 62, `${z.name} 공사 시작!`, '#ffe599');
+    this.hooks.onToast(`${z.name} Lv.${lv + 1} 공사를 시작했어요! (5초 후 완공 · 완료 전 추가 바치기 불가)`, 'good');
+    this.hooks.onHUD();
     return true;
   }
 
@@ -1161,9 +1208,9 @@ export class SnowWorld {
     const atm = this.getTimeAtmosphere();
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // 매 프레임 바이큐빅 리샘플링 금지 (오프스크린 캐시 생성 시에만 high 사용 → 모바일 60fps 확보)
+    // 선명도(medium) + 60fps 최적화 균형
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'low';
+    ctx.imageSmoothingQuality = 'medium';
     this.labels = [];
 
     const z = this.zoom || 1;
@@ -1593,8 +1640,15 @@ export class SnowWorld {
         ctx.fillStyle = `rgba(255,252,225,${0.45 + 0.5 * Math.sin(t * 3.5 + i)})`;
         ctx.beginPath(); ctx.arc(rx, ry, 2.8 * scale, 0, 6.29); ctx.fill();
       }
+      const tTask = this.hooks.getState()?.buildingTasks?.worldtree;
+      if (tTask) this.drawConstructionOverlay(ctx, 0, -h * 0.55, 110, h * 0.5, tTask, t);
       ctx.restore();
-      this.queueLabel(0, -h - 8, `세계수 Lv.${lv} ${TREE_NAMES[lv] || ''}`, '', 4, '#ffe07d');
+      if (tTask) {
+        const pct = Math.min(100, Math.round(((Date.now() - tTask.startedAt) / tTask.durationMs) * 100));
+        this.queueLabel(0, -h - 14, `세계수 성장 중 ${pct}%`, '', 4, '#ffd84d');
+      } else {
+        this.queueLabel(0, -h - 8, `세계수 Lv.${lv} ${TREE_NAMES[lv] || ''}`, '', 4, '#ffe07d');
+      }
       return;
     }
 
@@ -1629,15 +1683,23 @@ export class SnowWorld {
     }
 
     const sp = this.getSprite(`bld_${z.id}`);
+    const bTask = this.hooks.getState()?.buildingTasks?.[z.id];
     if (sp) {
       const w = z.id === 'furnace' ? 175 : 150;
       const h = w * (sp.naturalHeight / sp.naturalWidth);
       const cached = this.getScaledSprite(`bld_${z.id}`, w, h) || sp;
+      const wob = bTask ? Math.sin(t * 22) * 1.6 : 0;
       ctx.save();
-      ctx.translate(z.x, z.y + 12);
-      ctx.drawImage(cached, -w / 2, -h, w, h);
+      ctx.translate(Math.round(z.x + wob), Math.round(z.y + 12));
+      ctx.drawImage(cached, Math.round(-w / 2), Math.round(-h), w, h);
+      if (bTask) this.drawConstructionOverlay(ctx, 0, -h * 0.45, w * 0.6, h * 0.55, bTask, t);
       ctx.restore();
-      this.queueLabel(z.x, z.y - h + 6, `${z.name} Lv.${lv}`, '', z.id === 'furnace' ? 3 : 2, '#fff2c2');
+      if (bTask) {
+        const pct = Math.min(100, Math.round(((Date.now() - bTask.startedAt) / bTask.durationMs) * 100));
+        this.queueLabel(z.x, z.y - h - 10, `${z.name} 공사 중 ${pct}%`, '', 4, '#ffd84d');
+      } else {
+        this.queueLabel(z.x, z.y - h + 6, `${z.name} Lv.${lv}`, '', z.id === 'furnace' ? 3 : 2, '#fff2c2');
+      }
       return;
     }
 
@@ -2065,6 +2127,45 @@ export class SnowWorld {
     } else {
       ctx.fillStyle = '#ffe066'; ctx.beginPath(); ctx.arc(0, 0, 6.5, 0, 6.29); ctx.fill();
     }
+    ctx.restore();
+  }
+
+  drawConstructionOverlay(ctx, cx, cy, bw, bh, task, t) {
+    const now = Date.now();
+    const ratio = Math.max(0, Math.min(1, (now - task.startedAt) / task.durationMs));
+    const leftSec = Math.max(0, (task.durationMs - (now - task.startedAt)) / 1000).toFixed(1);
+    ctx.save();
+    ctx.strokeStyle = '#d49a5a';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx - bw / 2, cy + bh * 0.4); ctx.lineTo(cx - bw / 2, cy - bh * 0.4);
+    ctx.moveTo(cx + bw / 2, cy + bh * 0.4); ctx.lineTo(cx + bw / 2, cy - bh * 0.4);
+    ctx.moveTo(cx - bw / 2 - 4, cy); ctx.lineTo(cx + bw / 2 + 4, cy);
+    ctx.stroke();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#9e6b3a';
+    ctx.beginPath();
+    ctx.moveTo(cx - bw / 2, cy + bh * 0.35); ctx.lineTo(cx + bw / 2, cy - bh * 0.25);
+    ctx.moveTo(cx + bw / 2, cy + bh * 0.35); ctx.lineTo(cx - bw / 2, cy - bh * 0.25);
+    ctx.stroke();
+    const swing = Math.sin(t * 14) * 0.7;
+    ctx.save();
+    ctx.translate(cx + 16, cy - 8);
+    ctx.rotate(swing);
+    ctx.strokeStyle = '#7a4b25'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(0, -14); ctx.stroke();
+    ctx.fillStyle = '#dce6f5'; ctx.fillRect(-10, -20, 20, 9);
+    ctx.restore();
+    const barW = 76, barH = 9;
+    ctx.fillStyle = 'rgba(10,16,38,0.88)';
+    roundRect(ctx, cx - barW / 2, cy - bh * 0.65, barW, barH, 4.5); ctx.fill();
+    ctx.fillStyle = '#ffd84d';
+    roundRect(ctx, cx - barW / 2 + 1, cy - bh * 0.65 + 1, Math.max(0, (barW - 2) * ratio), barH - 2, 3.5); ctx.fill();
+    ctx.font = '800 10px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,16,38,0.92)';
+    ctx.strokeText(`공사 중 ${Math.round(ratio * 100)}% (${leftSec}s)`, cx, cy - bh * 0.65 - 4);
+    ctx.fillStyle = '#ffe599';
+    ctx.fillText(`공사 중 ${Math.round(ratio * 100)}% (${leftSec}s)`, cx, cy - bh * 0.65 - 4);
     ctx.restore();
   }
 
