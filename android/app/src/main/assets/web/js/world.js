@@ -348,9 +348,11 @@ export class SnowWorld {
             const md = Math.min(d, dBase);
             if (md < bestD) { bestD = md; picked = { type: 'tree', obj: tr, x: tr.x, y: tr.y, label: '소나무' }; }
           }
-          if (this.rareEvent && Math.hypot(wx - this.rareEvent.x, wy - (this.rareEvent.y - 24)) < 58) {
+          if (this.rareEvent && Math.hypot(wx - this.rareEvent.x, wy - (this.rareEvent.y - 26)) < 78) {
             this.tapGoal = { type: 'event', obj: this.rareEvent, x: this.rareEvent.x, y: this.rareEvent.y, label: this.rareEvent.name };
             this.moveTarget = { x: this.rareEvent.x, y: this.rareEvent.y + 12 };
+            this.rareEvent.wobble = 0.8;
+            this.spawnParticles(this.rareEvent.x, this.rareEvent.y - 22, '#ffe066', 5, 70, 'spark');
             this.joy.active = false; this.joy.dx = 0; this.joy.dy = 0;
             return;
           }
@@ -802,9 +804,10 @@ export class SnowWorld {
     if (!tgt || !tgt.obj || tgt.obj.dead) return;
     const { obj: best, kind } = tgt;
     const dmg = this.axePower(S);
+    const manualFocus = this.tapGoal?.obj === best ? 1.35 : 1.0;
     const critChance = Math.min(0.45, 0.14 + (S.upg?.axe || 0) * 0.015);
     const isCrit = Math.random() < critChance;
-    const hitDmg = isCrit ? Math.round(dmg * 1.8) : dmg;
+    const hitDmg = Math.round(dmg * manualFocus * (isCrit ? 1.8 : 1));
     const mult = isCrit ? 2 : 1;
     best.hp -= hitDmg; best.wobble = isCrit ? 1.45 : 1; p.squash = isCrit ? 1.3 : 1;
     this.hitstop = isCrit ? 0.068 : 0.048;
@@ -1027,6 +1030,8 @@ export class SnowWorld {
           sfx.levelUp();
           this.cam.shake = 6.5;
           this.spawnFireworks(0, -80);
+          setTimeout(() => this.spawnFireworks(-90, -110), 260);
+          setTimeout(() => this.spawnFireworks(90, -110), 520);
           this.addFloater(0, -112, `세계수 Lv.${S.tree} ${TREE_NAMES[S.tree]}!`, '#ffd84d');
           this.hooks.onTreeLevelUp?.(S.tree, bonusGold, bonusEss);
           this.hooks.onToast(`세계수 Lv.${S.tree} (${TREE_NAMES[S.tree]}) 성장 완료! (+${bonusGold.toLocaleString('ko-KR')}G · 정수 +${bonusEss})`, 'good');

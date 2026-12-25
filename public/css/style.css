@@ -84,12 +84,34 @@ input, textarea, select, code { user-select: text; font-family: inherit; }
 /* 상단 배너 (눈보라 / 방문) */
 .top-banner {
   position: absolute; top: calc(138px + var(--safe-top)); left: 50%; transform: translateX(-50%);
-  z-index: 11; padding: 6px 14px; border-radius: 999px;
-  background: rgba(190, 42, 52, 0.92); border: 1px solid rgba(255,210,210,0.5);
-  color: #fff; font-size: 12px; font-weight: 800; white-space: nowrap; max-width: 92%; overflow: hidden; text-overflow: ellipsis;
-  box-shadow: 0 6px 20px rgba(0,0,0,0.4); pointer-events: none;
+  z-index: 60; padding: 7px 15px; border-radius: 999px;
+  background: rgba(190, 42, 52, 0.94); border: 1.5px solid rgba(255,210,210,0.6);
+  color: #fff; font-size: 12.5px; font-weight: 800; white-space: nowrap; max-width: 92%; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.45); pointer-events: none;
 }
-.top-banner.info { background: rgba(24, 52, 112, 0.92); border-color: rgba(160, 210, 255, 0.5); }
+.top-banner.info { background: rgba(24, 52, 112, 0.94); border-color: rgba(160, 210, 255, 0.6); }
+.top-banner.event {
+  background: linear-gradient(90deg, rgba(212, 138, 18, 0.97), rgba(176, 86, 12, 0.97));
+  border-color: rgba(255, 234, 140, 0.95);
+  color: #fff8d6;
+  pointer-events: auto;
+  cursor: pointer;
+  animation: pulseEventBanner 1.15s ease-in-out infinite;
+}
+@keyframes pulseEventBanner {
+  0%, 100% { transform: translateX(-50%) scale(1); }
+  50% { transform: translateX(-50%) scale(1.045); }
+}
+@keyframes levelupFlash {
+  0% { opacity: 0; }
+  22% { opacity: 0.72; }
+  100% { opacity: 0; }
+}
+.levelup-flash {
+  position: fixed; inset: 0; z-index: 90; pointer-events: none;
+  background: radial-gradient(circle at 50% 44%, rgba(255,232,140,0.92), rgba(255,176,66,0.38) 55%, transparent 82%);
+  animation: levelupFlash 1.35s ease-out forwards;
+}
 
 /* 가운데/하단 퀘스트 대화창 (캔버스 터치 방해 안 하게 카드만 클릭 가능) */
 .quest-dialog {

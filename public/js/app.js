@@ -131,19 +131,39 @@ function toast(msg, type = '') {
   t.textContent = msg; t.className = 'show ' + type;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.className = ''), 2600);
 }
-function modal(title, html, buttons = [{ label: '확인' }]) {
+const modalQueue = [];
+function showModalNow(title, html, buttons, resolve) {
   const m = $('#modal');
   m.innerHTML = `<div class="modal-card"><h3>${title}</h3><div class="modal-body">${html}</div><div class="modal-btns">${buttons.map((b, i) => `<button class="btn ${b.cls || (i === buttons.length - 1 ? 'primary' : '')}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div></div>`;
   m.classList.remove('hidden');
+  m.onclick = (e) => {
+    const b = e.target.closest('button[data-i]');
+    if (!b) return;
+    sfx.click();
+    const i = +b.dataset.i;
+    m.classList.add('hidden'); m.onclick = null; resolve(i);
+    if (modalQueue.length) {
+      const next = modalQueue.shift();
+      setTimeout(() => showModalNow(next.title, next.html, next.buttons, next.resolve), 80);
+    }
+  };
+}
+function modal(title, html, buttons = [{ label: '확인' }]) {
   return new Promise((resolve) => {
-    m.onclick = (e) => {
-      const b = e.target.closest('button[data-i]');
-      if (!b) return;
-      sfx.click();
-      const i = +b.dataset.i;
-      m.classList.add('hidden'); m.onclick = null; resolve(i);
-    };
+    const m = $('#modal');
+    const busy = m && !m.classList.contains('hidden');
+    if (busy) {
+      modalQueue.push({ title, html, buttons, resolve });
+    } else {
+      showModalNow(title, html, buttons, resolve);
+    }
   });
+}
+function flashLevelUpScreen() {
+  const el = document.createElement('div');
+  el.className = 'levelup-flash';
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1400);
 }
 
 // ---------- 퀘스트 대화창 & 상단 체크리스트 ----------
@@ -157,28 +177,39 @@ function renderQuestUI() {
   if (S.tutDone || visitData) {
     dlg.classList.add('hidden');
     if (S && !visitData && S.tree < 10) {
-      const c = treeCost(S.tree);
-      const p = S.treeProg || {};
-      const parts = [];
-      const remW = Math.max(0, (c.wood || 0) - (p.wood || 0));
-      const remM = Math.max(0, (c.meat || 0) - (p.meat || 0));
-      const remG = Math.max(0, (c.gold || 0) - (p.gold || 0));
-      const remE = Math.max(0, (c.essence || 0) - (p.essence || 0));
-      if (remW > 0) parts.push(`목재 ${Math.min(remW, Math.floor(S.res.wood))}/${remW}`);
-      if (remM > 0) parts.push(`고기 ${Math.min(remM, Math.floor(S.res.meat))}/${remM}`);
-      if (remG > 0) parts.push(`${Math.min(remG, Math.floor(S.res.gold))}/${remG}G`);
-      if (remE > 0) parts.push(`정수 ${Math.min(remE, Math.floor(S.res.essence))}/${remE}`);
-      if (parts.length) {
-        trk.textContent = `목표 Lv.${S.tree + 1}: ${parts.join(' · ')}`;
+      const tTask = S.buildingTasks?.worldtree;
+      if (tTask) {
+        const leftSec = Math.max(0, Math.ceil((tTask.durationMs - (Date.now() - tTask.startedAt)) / 1000));
+        trk.textContent = `세계수 Lv.${tTask.targetLv} 성장 중… (${formatDuration(leftSec)})`;
         trk.style.cursor = 'pointer';
         trk.onclick = () => { openCampInfo('worldtree'); };
-      } else {
+        trk.classList.remove('hidden');
+        return;
+      }
+      const c = treeCost(S.tree);
+      const p = S.treeProg || {};
+      const labelMap = { wood: '목재', meat: '고기', crop: '작물', fish: '생선', shell: '조개', gold: 'G', essence: '정수' };
+      const parts = [];
+      let allMet = true;
+      for (const [k, need] of Object.entries(c)) {
+        if (!need || need <= 0) continue;
+        const rem = Math.max(0, need - (p[k] || 0));
+        if (rem <= 0) continue;
+        const have = Math.floor(S.res[k] || 0);
+        if (have < rem) allMet = false;
+        parts.push(k === 'gold' ? `${Math.min(rem, have)}/${rem}G` : `${labelMap[k] || k} ${Math.min(rem, have)}/${rem}`);
+      }
+      if (allMet || !parts.length) {
         trk.textContent = `★ 세계수 Lv.${S.tree + 1} 성장 가능! 눌러서 이동`;
         trk.style.cursor = 'pointer';
         trk.onclick = () => {
           if (world) { world.tapGoal = null; world.moveTarget = { x: 0, y: 46 }; }
           openCampInfo('worldtree');
         };
+      } else {
+        trk.textContent = `목표 Lv.${S.tree + 1}: ${parts.join(' · ')}`;
+        trk.style.cursor = 'pointer';
+        trk.onclick = () => { openCampInfo('worldtree'); };
       }
       trk.classList.remove('hidden');
     } else {
@@ -824,13 +855,12 @@ function loop(now) {
     autoAcc += dt;
     if (autoAcc >= 1) {
       autoAcc = 0;
-      if (S.fac.lumber > 0) S.res.wood += S.fac.lumber * 0.22;
-      if (S.fac.kitchen > 0) S.res.meat += S.fac.kitchen * 0.18;
-      if (S.fac.mine > 0) { S.res.ore += S.fac.mine * 0.2; S.res.essence += S.fac.mine * 0.03; }
-      // 자동 화로 장작 유지 (일꾼 1명 이상 또는 눈보라 진행 중, 16°C/20°C 이하 시 목재 1 소모)
-      const autoNeedTemp = rt.blizzard ? 20 : 16;
-      const canAutoStoke = ((S.upg?.workers || 0) >= 1 || rt.blizzard) && S.autoFurnace !== false;
-      if (canAutoStoke && S.furnaceTemp < autoNeedTemp && Math.floor(S.res.wood) >= 1) {
+      if (S.fac.lumber > 0) S.res.wood += S.fac.lumber * 0.14;
+      if (S.fac.kitchen > 0) S.res.meat += S.fac.kitchen * 0.12;
+      if (S.fac.mine > 0) { S.res.ore += S.fac.mine * 0.14; S.res.essence += S.fac.mine * 0.02; }
+      // 평상시에만 일꾼이 화로를 자동 유지 (눈보라 중에는 직접 장작 투입으로 위기감 유지!)
+      const canAutoStoke = !rt.blizzard && (S.upg?.workers || 0) >= 1 && S.autoFurnace !== false;
+      if (canAutoStoke && S.furnaceTemp < 16 && Math.floor(S.res.wood) >= 1) {
         S.res.wood -= 1;
         S.furnaceTemp = Math.min(45, S.furnaceTemp + 12);
         flashRes('wood', -1, '자동 화로 유지 (+12°C)');
@@ -842,7 +872,17 @@ function loop(now) {
       S.nextBlizzardAt = tnow + 180000;
     }
     if (!rt.blizzard && !visitData) {
-      if (!rt.warned && tnow >= S.nextBlizzardAt - 25000) { rt.warned = true; sfx.warn(); toast(`곧 눈보라가 몰려와요! 화로 ${Math.round(S.furnaceTemp)}°C — 장작을 투입해 18°C 이상으로 대비하세요.`, 'bad'); }
+      if (!rt.warned && tnow >= S.nextBlizzardAt - 25000) {
+        rt.warned = true; sfx.warn();
+        toast(`곧 눈보라가 몰려와요! 화로 ${Math.round(S.furnaceTemp)}°C — 장작을 투입하거나 보호할 자원을 고르세요.`, 'bad');
+        modal('눈보라 경보!', `<p>25초 뒤 강한 눈보라가 몰려옵니다! 현재 화로 <b>${Math.round(S.furnaceTemp)}°C</b></p><p class="small muted">눈보라 중 화로가 18°C 아래로 떨어지면 손실이 발생합니다. 한파 대비로 우선 보호할 자원을 선택하세요!</p>`, [
+          { label: '장작 보호', cls: 'primary' },
+          { label: '고기 보호' },
+        ]).then((idx) => {
+          S.blizzardProtect = idx === 1 ? 'meat' : 'wood';
+          toast(`${S.blizzardProtect === 'wood' ? '장작' : '고기'}을(를) 우선 보호하도록 설정했어요!`, 'good');
+        });
+      }
       if (tnow >= S.nextBlizzardAt) {
         rt.blizzard = true; rt.blizzardEnd = tnow + 45000; rt.safeSec = 0; rt.totalSec = 0; rt.coldPenalty = false;
         rt.maxFurnaceTemp = S.furnaceTemp;
@@ -862,7 +902,7 @@ function loop(now) {
         rt.blizzard = false; rt.warned = false; rt.coldPenalty = false;
         setBgmTension(false); stopWind();
         if (!visitData) $('#top-banner').classList.add('hidden');
-        S.nextBlizzardAt = tnow + 360000;
+        S.nextBlizzardAt = tnow + 420000;
         const safeRatio = rt.safeSec / Math.max(1, rt.totalSec);
         const ok = safeRatio >= 0.45 || S.furnaceTemp >= 18;
         const safeS = Math.round(rt.safeSec), totS = Math.max(1, Math.round(rt.totalSec));
@@ -874,6 +914,7 @@ function loop(now) {
           const newly = checkAch();
           const bzAch = newly.some((a) => a.id === 'first_blizzard');
           sfx.blizzardSurvive();
+          if (activeSheet) closeSheet();
           modal('눈보라 생존 성공!', `
             <p>장작으로 화로를 따뜻하게 유지해 눈보라를 버텨냈어요! (손실 0)</p>
             <p class="small muted">안전 유지: ${safeS}초 / ${totS}초 · 최고 화로 ${maxFT}°C · 종료 화로 ${endFT}°C</p>
@@ -882,11 +923,15 @@ function loop(now) {
           `);
           markDirty();
         } else {
-          const lostWood = Math.min(Math.floor(S.res.wood), 5);
-          const lostMeat = Math.min(Math.floor(S.res.meat), 3);
+          const protect = S.blizzardProtect || 'wood';
+          const rawW = protect === 'wood' ? 2 : 7;
+          const rawM = protect === 'meat' ? 1 : 5;
+          const lostWood = Math.min(Math.floor(S.res.wood), rawW);
+          const lostMeat = Math.min(Math.floor(S.res.meat), rawM);
           S.res.wood -= lostWood;
           S.res.meat -= lostMeat;
           sfx.error();
+          if (activeSheet) closeSheet();
           if (lostWood > 0) flashRes('wood', -lostWood, '눈보라 한파 손실');
           if (lostMeat > 0) flashRes('meat', -lostMeat, '눈보라 한파 손실');
           modal('눈보라에 마을이 얼어붙었어요', `
@@ -1100,6 +1145,8 @@ function ensureWorld() {
       onZonePrompt: renderZonePrompt,
       onCampClick: openCampInfo,
       onTreeLevelUp: (lv, bonusGold, bonusEss) => {
+        flashLevelUpScreen();
+        if (activeSheet) closeSheet();
         const unlockText = TREE_UNLOCKS[lv] || '마을 전체 한파 방어력 강화 및 보상 증가';
         modal(`세계수 Lv.${lv} (${TREE_NAMES[lv]}) 성장!`, `
           <p class="ok"><b>새로 할 수 있게 된 것:</b> ${esc(unlockText)}</p>
@@ -1112,8 +1159,7 @@ function ensureWorld() {
         const b = $('#top-banner');
         if (!b) return;
         if (!ev) { b.classList.add('hidden'); b.onclick = null; return; }
-        b.className = 'top-banner';
-        b.style.cursor = 'pointer';
+        b.className = 'top-banner event';
         b.textContent = `★ ${ev.name} 출현! 눌러서 잡기`;
         b.onclick = () => {
           if (world?.rareEvent) {

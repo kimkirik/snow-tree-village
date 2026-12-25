@@ -16,12 +16,15 @@ export const RES = {
 
 export const TREE_NAMES = ['', '새싹', '어린 묘목', '작은 나무', '푸른 나무', '빛나는 나무', '든든한 고목', '꽃피는 나무', '황금 가지', '정령의 나무', '신목'];
 
-// 세계수 성장 비용 (세계수 제단 패드에서 직접 바치기)
+// 세계수 성장 비용 (세계수 제단 패드에서 직접 바치기 — 농사·낚시·해루질 단계별 포함)
 export function treeCost(lv) {
   const k = lv - 1;
   return {
     wood: Math.round(12 * Math.pow(1.65, k)),
     meat: Math.round(6 * Math.pow(1.6, k)),
+    crop: lv >= 2 ? Math.round(4 * Math.pow(1.45, k - 1)) : 0,
+    fish: lv >= 3 ? Math.round(3 * Math.pow(1.4, k - 2)) : 0,
+    shell: lv >= 4 ? Math.round(2 * Math.pow(1.38, k - 3)) : 0,
     gold: Math.round(30 * Math.pow(1.75, k)),
     essence: lv >= 2 ? Math.round(3 * Math.pow(1.7, k - 1)) : 0,
   };
