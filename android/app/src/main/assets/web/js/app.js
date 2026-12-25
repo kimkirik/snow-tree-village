@@ -1,5 +1,5 @@
 // 설원의 세계수 — 메인 컨트롤러 (퀘스트 대화창 · 도움말 · 일시정지 · 등짐 유지 · 눈보라 결과)
-import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, TREE_UNLOCKS, ZONES, CAMP_INFO, MARKET_EXCHANGES, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, zoneCost, upgCost, bagCapForLevel, BAG_MAX_CAP, formatDuration, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
+import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, TREE_UNLOCKS, ZONES, CAMP_INFO, MARKET_EXCHANGES, WEAPONS, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, zoneCost, upgCost, bagCapForLevel, BAG_MAX_CAP, formatDuration, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
 import { SnowWorld } from './world.js';
 import { sfx, setMuted, unlock, startWind, stopWind, startBgm, pauseBgm, setBgmTension } from './audio.js';
 import { icon } from './icons.js';
@@ -581,8 +581,16 @@ function renderSheet() {
   const body = $('#sheet-body');
 
   if (activeSheet === 'upgrade') {
+    const wLv = Math.min(WEAPONS.length - 1, Math.max(0, S.weaponLv || 0));
+    const curW = WEAPONS[wLv];
+    const nextW = WEAPONS[wLv + 1];
+    const wepCard = `<div class="card" style="border-color:rgba(255,214,120,0.55)"><div class="row-sp">
+      <div class="grow"><b>무기: ${curW.name}</b> <span class="pill warm">${wLv + 1}/${WEAPONS.length}단계</span><div class="small muted">${nextW ? `${curW.name} → <b>${nextW.name}</b> (${nextW.desc})` : `${curW.desc} · 최고 무기 달성!`}</div></div>
+      <button class="btn primary sm" data-wep-upg="1" ${!nextW || Math.floor(S.res.gold || 0) < nextW.cost ? 'disabled' : ''}>${nextW ? `${nextW.cost.toLocaleString('ko-KR')}G` : 'MAX'}</button>
+    </div></div>`;
     body.innerHTML = `
       <div class="row-sp"><span class="muted small">골드 획득: 교역소 판매 · 퀘스트</span><span class="pill warm">${icon('gold', 13)} ${Math.floor(S.res.gold).toLocaleString('ko-KR')}G</span></div>
+      ${wepCard}
       ${UPGRADES.map((u) => {
         const lv = S.upg[u.id] || 0;
         const cost = upgCost(u.id, lv);
@@ -1083,6 +1091,16 @@ function bind() {
     }
     if (b.dataset.sort) { rankSort = b.dataset.sort; renderSheet(); loadRankings(); return; }
     if (b.dataset.visit) { openVisit(b.dataset.visit); return; }
+    if (b.dataset.wepUpg) {
+      const curLv = Math.min(WEAPONS.length - 1, Math.max(0, S.weaponLv || 0));
+      const nxt = WEAPONS[curLv + 1];
+      if (!nxt || Math.floor(S.res.gold || 0) < nxt.cost) return toast('골드가 부족해요!', 'bad');
+      S.res.gold -= nxt.cost;
+      S.weaponLv = curLv + 1;
+      sfx.upgrade();
+      toast(`무기 진화 완료! 「${nxt.name}」 장착 (${nxt.desc})`, 'good');
+      saveState(); renderHUD(); renderSheet(); return;
+    }
     if (b.dataset.mkt !== undefined) {
       const tr = MARKET_EXCHANGES[+b.dataset.mkt];
       if (!tr || Math.floor(S.res[tr.give] || 0) < tr.giveAmt) return toast('교환할 자원이 부족해요.', 'bad');
@@ -1211,8 +1229,23 @@ function ensureWorld() {
           <p class="small muted">상단 세계수 트래커에서 다음 성장 목표를 확인해 보세요.</p>
         `);
       },
-      onRareEvent: (ev) => {
+      onRaidState: (st) => {
         if (rt.blizzard || visitData) return;
+        const b = $('#top-banner');
+        if (!b) return;
+        if (!st) { if (!world?.rareEvent) { b.classList.add('hidden'); b.onclick = null; } return; }
+        b.className = 'top-banner event';
+        b.textContent = `⚔️ [페이즈 ${st.phase}] ${st.name} 침공! 남은 적 ${st.left} · 보호 ${st.guard}%`;
+        b.onclick = () => {
+          const en = world?.enemies?.[0];
+          if (en && world) {
+            world.tapGoal = { type: 'enemy', obj: en, x: en.x, y: en.y, label: en.name };
+            world.moveTarget = { x: en.x, y: en.y + 10 };
+          }
+        };
+      },
+      onRareEvent: (ev) => {
+        if (rt.blizzard || visitData || world?.raidActive) return;
         const b = $('#top-banner');
         if (!b) return;
         if (!ev) { b.classList.add('hidden'); b.onclick = null; return; }

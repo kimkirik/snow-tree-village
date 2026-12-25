@@ -144,6 +144,22 @@ export function formatDuration(sec) {
   return `${m}:${String(r).padStart(2, '0')}`;
 }
 
+// 무기 4단계 진화 (돌 → 농기구 → 창 → 화살)
+export const WEAPONS = [
+  { id: 'stone', name: '돌', desc: '기본 타격 · 사거리 68 · 공격력 ×1.0', cost: 0, range: 68, mult: 1.0, cd: 0.42 },
+  { id: 'tool', name: '농기구', desc: '넓은 휘두름 · 사거리 86 · 공격력 ×1.7', cost: 80, range: 86, mult: 1.7, cd: 0.38 },
+  { id: 'spear', name: '창', desc: '빠른 찌르기 · 사거리 114 · 공격력 ×2.8', cost: 260, range: 114, mult: 2.8, cd: 0.33 },
+  { id: 'bow', name: '화살', desc: '원거리 발사 · 사거리 230 · 공격력 ×4.2', cost: 750, range: 230, mult: 4.2, cd: 0.30, ranged: true },
+];
+
+// Lv.10 이상 5분마다 몰려오는 침공 페이즈 (무한 순환)
+export const RAID_INTERVAL_MS = 300000; // 5분
+export const RAID_PHASES = [
+  { kind: 'boar', name: '멧돼지 무리', count: 5, speed: 34, baseHp: 75 },
+  { kind: 'wolf', name: '늑대 무리', count: 6, speed: 46, baseHp: 90 },
+  { kind: 'raider', name: '옆 마을 사람들', count: 5, speed: 38, baseHp: 120 },
+];
+
 // 플레이어 장비/능력 업그레이드 (골드로 구매)
 export const UPGRADES = [
   { id: 'axe', name: '강철 도끼 & 창', desc: '벌목·사냥·채광 데미지 +10%/단계 · 크리티컬 +1.5%/단계', max: 15, baseGold: 35, mult: 1.65 },
