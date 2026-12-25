@@ -1088,7 +1088,7 @@ export class SnowWorld {
           w.x += (dx / d) * 118 * spdMul * dt; w.y += (dy / d) * 118 * spdMul * dt; w.dir = dx >= 0 ? 1 : -1; w.walk += dt * 10 * spdMul;
         }
       }
-      w.frameIdx = w.moving ? 1 + (Math.floor(w.walk * 0.9) % 6) : 0;
+      w.frameIdx = w.moving ? 1 + (Math.floor(w.walk * 0.72) % 4) : 0;
     }
   }
 
@@ -1691,12 +1691,12 @@ export class SnowWorld {
     if (o.hp < o.maxHp) this.drawMiniHp(ctx, o.x, o.y - 58, o.hp / o.maxHp);
   }
 
-  // ---------- 플레이어 (hero_sheet 9프레임: 0=idle, 1..6=걷기, 7..8=도끼질, 발밑 중앙 앵커) ----------
+  // ---------- 플레이어 (hero_sheet 7프레임: 0=idle, 1..4=걷기, 5..6=도끼질, 발밑 중앙 앵커) ----------
   drawPlayer(ctx, S, visit, atm) {
     const p = this.player;
     const isAttack = p.actionT > 0 && p.actionT < 0.72;
     const isMoving = p.speedRatio > 0.12;
-    const frameIdx = isAttack ? (p.actionT < 0.36 ? 7 : 8) : isMoving ? 1 + (Math.floor(p.walk * 0.9) % 6) : 0;
+    const frameIdx = isAttack ? (p.actionT < 0.36 ? 5 : 6) : isMoving ? 1 + (Math.floor(p.walk * 0.72) % 4) : 0;
     p.frameIdx = frameIdx;
 
     const sheet = this.getSprite('hero_sheet');
@@ -1725,8 +1725,8 @@ export class SnowWorld {
     }
 
     if (sheet) {
-      const cellW = 256, cellH = 512;
-      const h = 86, w = h * (cellW / cellH);
+      const cellW = 384, cellH = 512;
+      const h = 88, w = h * (cellW / cellH);
       ctx.translate(0, -hop);
       ctx.rotate(p.tilt * 0.65);
       ctx.scale(p.dir * sqX, sqY);
@@ -1785,8 +1785,8 @@ export class SnowWorld {
     if (w.carry) this.drawItemIcon(ctx, -w.dir * 12, -22 - hop, w.carry, 0.72);
     const sheet = this.getSprite('worker_sheet');
     if (sheet) {
-      const cellW = 192, cellH = 384;
-      const h = 52, wd = h * (cellW / cellH);
+      const cellW = 320, cellH = 384;
+      const h = 54, wd = h * (cellW / cellH);
       const fIdx = w.frameIdx || 0;
       ctx.translate(0, -hop); ctx.scale(w.dir, 1);
       ctx.drawImage(sheet, fIdx * cellW, 0, cellW, cellH, -wd / 2, -h + 4, wd, h);
