@@ -3018,6 +3018,7 @@ export class SnowWorld {
           d.dir = dx >= 0 ? 1 : -1;
           if (d.biteCd <= 0) {
             d.biteCd = 0.72;
+            d.attackT = 0.34;
             const biteDmg = Math.max(20, Math.round(this.axePower(S) * 16 * (1 + (S.weaponLv || 0) * 0.35)));
             this.damageEnemy(S, targetEn, biteDmg, 'dog');
             this.addFloater(targetEn.x, targetEn.y - 68, `멍! -${biteDmg}`, '#ffd89c');
@@ -3054,19 +3055,21 @@ export class SnowWorld {
   drawDog(ctx, S, t, atm) {
     const d = this.dog;
     if (!d) return;
-    const hop = d.moving ? Math.abs(Math.sin(d.phase)) * 2.4 : 0;
-    this.drawShadow(ctx, d.x, d.y + 2, 16, 6, atm);
+    if (d.attackT > 0) d.attackT = Math.max(0, d.attackT - 0.016);
+    const hop = d.moving && !(d.attackT > 0) ? Math.abs(Math.sin(d.phase)) * 2.2 : 0;
+    this.drawShadow(ctx, d.x, d.y + 2, 18, 6.5, atm);
     ctx.save();
     ctx.translate(d.x, d.y - hop);
     ctx.scale(d.dir, 1);
     const sp = this.getSprite('pet_poodle_sheet');
     if (sp) {
-      const fIdx = d.moving ? Math.floor(d.phase % 6) : 0;
+      // 프레임 0~3: 걷기 / 프레임 4: 웅크림 준비 / 프레임 5: 도약 물기 공격!
+      const fIdx = d.attackT > 0 ? (d.attackT > 0.18 ? 4 : 5) : (d.moving ? Math.floor(d.phase % 4) : 0);
       const cache = this.dogFrames || (this.dogFrames = {});
-      const dw = 54, dh = 44;
-      const cf = this.getSheetFrame(cache, 'pet_poodle_sheet', 220, 180, fIdx, dw, dh);
+      const dw = 58, dh = 46;
+      const cf = this.getSheetFrame(cache, 'pet_poodle_sheet', 240, 190, fIdx, dw, dh);
       if (cf) ctx.drawImage(cf, -dw / 2, -dh + 6, dw, dh);
-      else ctx.drawImage(sp, fIdx * 220, 0, 220, 180, -dw / 2, -dh + 6, dw, dh);
+      else ctx.drawImage(sp, fIdx * 240, 0, 240, 190, -dw / 2, -dh + 6, dw, dh);
     } else {
       ctx.fillStyle = '#925832'; ctx.beginPath(); ctx.ellipse(0, -12, 12, 8, 0, 0, 6.29); ctx.fill();
       ctx.beginPath(); ctx.arc(9, -17, 6, 0, 6.29); ctx.fill();
