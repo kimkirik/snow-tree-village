@@ -184,7 +184,7 @@ function renderQuestUI() {
 
   if (S.tutDone || visitData) {
     dlg.classList.add('hidden');
-    if (S && !visitData && S.tree < 10) {
+    if (S && !visitData && S.tree < 20) {
       const tTask = S.buildingTasks?.worldtree;
       if (tTask) {
         const leftSec = Math.max(0, Math.ceil((tTask.durationMs - (Date.now() - tTask.startedAt)) / 1000));
@@ -222,6 +222,13 @@ function renderQuestUI() {
         trk.style.cursor = 'pointer';
         trk.onclick = () => { openCampInfo('worldtree'); };
       }
+      trk.classList.remove('hidden');
+    } else if (S && !visitData && S.tree >= 20 && (S.territoryTier || 0) < 1) {
+      trk.textContent = '🗺️ Lv.20 달성! 눌러서 영토 확장하기 (1.5배)';
+      trk.style.cursor = 'pointer';
+      trk.onclick = () => {
+        if (world?.expandTerritory(S)) { saveState(); renderQuestUI(); }
+      };
       trk.classList.remove('hidden');
     } else {
       trk.classList.add('hidden');
@@ -400,7 +407,7 @@ function openCampInfo(campId) {
   const info = CAMP_INFO[campId];
   sfx.click();
   if (campId === 'worldtree') {
-    const cost = S.tree < 10 ? treeCost(S.tree) : {};
+    const cost = S.tree < 20 ? treeCost(S.tree) : {};
     const prog = S.treeProg || {};
     const rem = {};
     let totNeed = 0, curDone = 0, addNow = 0;
@@ -414,7 +421,7 @@ function openCampInfo(campId) {
     }
     const curPct = Math.round((curDone / Math.max(1, totNeed)) * 100);
     const nextPct = Math.round(((curDone + addNow) / Math.max(1, totNeed)) * 100);
-    const readyToGrow = S.tree < 10 && Object.keys(rem).length === 0;
+    const readyToGrow = S.tree < 20 && Object.keys(rem).length === 0;
     renderZonePrompt({ id: 'worldtree', name: '세계수', treePreview: { curPct, nextPct, deltaPct: nextPct - curPct, addNow, readyToGrow }, moveTarget: { x: 0, y: 46 } }, S.tree + 1, rem);
     return;
   }
@@ -1295,13 +1302,24 @@ function ensureWorld() {
         `);
       },
       onRaidState: (st) => {
+        let alertEl = document.getElementById('raid-alert-vignette');
+        if (st?.active && !visitData) {
+          if (!alertEl) {
+            alertEl = document.createElement('div');
+            alertEl.id = 'raid-alert-vignette';
+            alertEl.className = 'raid-alert-vignette';
+            document.body.appendChild(alertEl);
+          }
+        } else if (alertEl) {
+          alertEl.remove();
+        }
         if (rt.blizzard || visitData) return;
         const b = $('#top-banner');
         if (!b) return;
         if (!st) { if (!world?.rareEvent) { b.classList.add('hidden'); b.onclick = null; } return; }
         b.className = 'top-banner event';
         const npcInfo = st.totalNpc > 0 ? ` · 주민 ${st.aliveNpc}/${st.totalNpc}` : ` · 보호 ${st.guard}%`;
-        b.textContent = `⚔️ [페이즈 ${st.phase}] 주민 보호! 적 ${st.left} (웨이브 ${st.wave}/${st.totalWaves})${npcInfo}`;
+        b.textContent = `🚨 침공! [페이즈 ${st.phase}] 주민 보호! 적 ${st.left} (웨이브 ${st.wave}/${st.totalWaves})${npcInfo}`;
         b.onclick = () => {
           const en = world?.enemies?.[0];
           if (en && world) {

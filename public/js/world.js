@@ -439,9 +439,11 @@ export class SnowWorld {
               this.hooks.onCampMeet?.(campHit);
             } else {
               this.tapGoal = null;
+              const limW = (S?.territoryTier || 0) >= 1 ? 960 : MAP_W;
+              const limH = (S?.territoryTier || 0) >= 1 ? 740 : MAP_H;
               this.moveTarget = {
-                x: Math.max(-MAP_W + 24, Math.min(MAP_W - 24, wx)),
-                y: Math.max(-MAP_H + 24, Math.min(SEA_Y + 34, wy)),
+                x: Math.max(-limW + 24, Math.min(limW - 24, wx)),
+                y: Math.max(-limH + 24, Math.min(SEA_Y + 34, wy)),
               };
             }
           }
@@ -591,10 +593,12 @@ export class SnowWorld {
     p.vx += (tvx - p.vx) * Math.min(1, dt * accel);
     p.vy += (tvy - p.vy) * Math.min(1, dt * accel);
 
-    p.x = Math.max(-MAP_W + 24, Math.min(MAP_W - 24, p.x + p.vx * dt));
+    const limW = (S?.territoryTier || 0) >= 1 ? 960 : MAP_W;
+    const limH = (S?.territoryTier || 0) >= 1 ? 740 : MAP_H;
+    p.x = Math.max(-limW + 24, Math.min(limW - 24, p.x + p.vx * dt));
     const onPier = this.piers.some((pr) => Math.abs(p.x - pr.x) < 28);
     const maxY = onPier ? SEA_Y + 34 : SEA_Y + 6;
-    p.y = Math.max(-MAP_H + 24, Math.min(maxY, p.y + p.vy * dt));
+    p.y = Math.max(-limH + 24, Math.min(maxY, p.y + p.vy * dt));
 
     const td = Math.hypot(p.x, p.y);
     if (td < 36 && td > 0.01) { p.x = (p.x / td) * 36; p.y = (p.y / td) * 36; }
@@ -1049,7 +1053,7 @@ export class SnowWorld {
     let nearNextLv = 0;
     let nearCost = null;
 
-    if (S.tree < 10 && Math.hypot(p.x - 0, p.y - 46) < 44) {
+    if (S.tree < 20 && Math.hypot(p.x - 0, p.y - 46) < 44) {
       const cost = treeCost(S.tree);
       const prog = S.treeProg || {};
       const rem = {};
@@ -1151,7 +1155,7 @@ export class SnowWorld {
   }
 
   confirmTreeUpgrade(S) {
-    if (!S || S.tree >= 10) return false;
+    if (!S || S.tree >= 20) return false;
     if (!S.buildingTasks) S.buildingTasks = {};
     if (S.buildingTasks.worldtree) {
       this.hooks.onToast('세계수가 지금 성장 중이에요! 완료될 때까지 기다려 주세요.', 'bad');
@@ -1779,7 +1783,7 @@ export class SnowWorld {
 
   drawPads(ctx, S, t) {
     const pulse = 0.75 + 0.25 * Math.sin(t * 4);
-    if (S.tree < 10) {
+    if (S.tree < 20) {
       const cost = treeCost(S.tree), prog = S.treeProg || {};
       const tot = Object.values(cost).reduce((a, b) => a + b, 0);
       const cur = Object.entries(cost).reduce((a, [k, v]) => a + Math.min(v, prog[k] || 0), 0);
@@ -2638,6 +2642,31 @@ export class SnowWorld {
     ctx.fillStyle = '#ffffff';
     ctx.fillText(hpTxt, 0, -64);
     ctx.restore();
+  }
+
+  expandTerritory(S) {
+    if (!S || S.tree < 20 || (S.territoryTier || 0) >= 1) return false;
+    S.territoryTier = 1;
+    // 새 외곽 영토 소나무·광맥·동물 추가 생성!
+    for (let i = 0; i < 12; i++) {
+      const a = (Math.PI * 2 * i) / 12 + 0.15;
+      const x = Math.cos(a) * 760;
+      const y = Math.max(-620, Math.min(340, Math.sin(a) * 560));
+      this.trees.push({ x, y, hp: 4, maxHp: 4, scale: 1.0 + (i % 3) * 0.1, flip: i % 2 ? 1 : -1, windPh: i, wobble: 0, dead: false, respawn: 0 });
+    }
+    for (let i = 0; i < 4; i++) {
+      const ox = (i % 2 ? 1 : -1) * (660 + i * 35);
+      const oy = (i < 2 ? -280 : 120);
+      this.ores.push({ x: ox, y: oy, hp: 5, maxHp: 5, wobble: 0, dead: false, respawn: 0 });
+    }
+    sfx.levelUp();
+    this.cam.shake = 7;
+    this.spawnFireworks(0, -100);
+    setTimeout(() => this.spawnFireworks(-180, -120), 220);
+    setTimeout(() => this.spawnFireworks(180, -120), 440);
+    this.hooks.onToast?.('🗺️ 영토가 1.5배 넓어졌어요! 외곽의 새 소나무·수정 광맥이 열렸습니다!', 'good');
+    this.hooks.onHUD?.();
+    return true;
   }
 
   spawnRaidWave(spec, count, scale) {
