@@ -140,11 +140,11 @@ export class SnowWorld {
     CORE_SPRITES.forEach((n) => loadOne(n, true));
   }
 
-  // 표시 크기의 최대 2배 픽셀 크기로 미리 고품질 리샘플한 오프스크린 캐시 반환 (DPR 상한 2)
+  // 표시 크기의 물리 픽셀(dpr * zoom)에 1:1 정확히 맞춘 고품질 오프스크린 캐시 반환 (선명 + 60fps!)
   getScaledSprite(name, drawW, drawH) {
     const img = this.getSprite(name);
     if (!img) return null;
-    const mult = Math.min(2, Math.max(1.5, this.dpr || 2));
+    const mult = Math.min(2, Math.max(1.25, (this.dpr || 2) * (this.zoom || 1)));
     const tw = Math.min(img.naturalWidth, Math.max(16, Math.round(drawW * mult)));
     const th = Math.min(img.naturalHeight, Math.max(16, Math.round(drawH * mult)));
     const key = `${name}:${tw}x${th}`;
@@ -161,6 +161,9 @@ export class SnowWorld {
 
   rebuildCaches() {
     this.spriteCache = {};
+    this.heroFrames = {};
+    this.workerFrames = {};
+    this.textWidthCache = {};
     this.snowPatterns = {};
     this.seaPattern = null;
     this.pineSprites = bakePineSprites();
@@ -179,10 +182,35 @@ export class SnowWorld {
     return img && img.complete && img.naturalWidth > 0 ? img : null;
   }
 
+  // 시트 프레임을 한 번만 오프스크린 캔버스로 미리 슬라이스·축소 캐시 (매 프레임 2688×512 리샘플링 제거!)
+  getSheetFrame(cache, keyName, cellW, cellH, idx, drawW, drawH) {
+    const mult = Math.min(2, Math.max(1.25, (this.dpr || 2) * (this.zoom || 1)));
+    const tw = Math.max(16, Math.round(drawW * mult));
+    const th = Math.max(16, Math.round(drawH * mult));
+    const k = `${idx}:${tw}x${th}`;
+    if (cache[k]) return cache[k];
+    const sheet = this.getSprite(keyName);
+    if (!sheet) return null;
+    const c = document.createElement('canvas');
+    c.width = tw; c.height = th;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(sheet, idx * cellW, 0, cellW, cellH, 0, 0, tw, th);
+    cache[k] = c;
+    return c;
+  }
+
   getSnowPattern(theme) {
     const img = this.getSprite('snow_tile');
     if (img && (!this.snowPatterns[theme] || !this.snowPatterns[theme]._fromTile)) {
-      const pat = this.ctx.createPattern(img, 'repeat');
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = true;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, 0, 0, 256, 256);
+      const pat = this.ctx.createPattern(c, 'repeat');
       if (pat) { pat._fromTile = true; this.snowPatterns[theme] = pat; }
     }
     if (!this.snowPatterns[theme]) {
@@ -195,7 +223,13 @@ export class SnowWorld {
   getSeaPattern() {
     const img = this.getSprite('sea_tile');
     if (img && !this.seaPattern) {
-      this.seaPattern = this.ctx.createPattern(img, 'repeat');
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = true;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, 0, 0, 256, 256);
+      this.seaPattern = this.ctx.createPattern(c, 'repeat');
     }
     return this.seaPattern;
   }
@@ -513,7 +547,7 @@ export class SnowWorld {
       p.stepAcc += dt;
       if (p.stepAcc > 0.14) {
         p.stepAcc = 0;
-        this.footprints.push({ x: p.x + (Math.random() - 0.5) * 6, y: p.y + 2, life: 4.5, r: 4.2 });
+        if (this.footprints.length < 40) this.footprints.push({ x: p.x + (Math.random() - 0.5) * 6, y: p.y + 2, life: 4.5, r: 4.2 });
       }
       p.dustAcc += dt;
       if (p.dustAcc > 0.11 && p.speedRatio > 0.45) {
@@ -638,7 +672,7 @@ export class SnowWorld {
           an.x += (dx / d) * sp * dt; an.y += (dy / d) * sp * dt;
           an.dir = dx >= 0 ? 1 : -1; an.phase += dt * 9;
           an.stepAcc += dt;
-          if (an.stepAcc > 0.28) { an.stepAcc = 0; this.footprints.push({ x: an.x, y: an.y + 2, life: 3.5, r: 3 }); }
+          if (an.stepAcc > 0.28) { an.stepAcc = 0; if (this.footprints.length < 40) this.footprints.push({ x: an.x, y: an.y + 2, life: 3.5, r: 3 }); }
         }
       }
     }
@@ -1088,7 +1122,7 @@ export class SnowWorld {
         else {
           w.moving = true;
           w.x += (dx / d) * 118 * spdMul * dt; w.y += (dy / d) * 118 * spdMul * dt; w.dir = dx >= 0 ? 1 : -1; w.walk += dt * 10 * spdMul;
-          w.stepAcc += dt * spdMul; if (w.stepAcc > 0.25) { w.stepAcc = 0; this.footprints.push({ x: w.x, y: w.y + 2, life: 3.0, r: 3 }); }
+          w.stepAcc += dt * spdMul; if (w.stepAcc > 0.25) { w.stepAcc = 0; if (this.footprints.length < 40) this.footprints.push({ x: w.x, y: w.y + 2, life: 3.0, r: 3 }); }
         }
       } else if (w.state === 'work') {
         w.timer -= dt * spdMul;
@@ -1127,8 +1161,9 @@ export class SnowWorld {
     const atm = this.getTimeAtmosphere();
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 매 프레임 바이큐빅 리샘플링 금지 (오프스크린 캐시 생성 시에만 high 사용 → 모바일 60fps 확보)
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = 'low';
     this.labels = [];
 
     const z = this.zoom || 1;
@@ -1220,23 +1255,23 @@ export class SnowWorld {
       ctx.restore();
     }
 
-    // 가산 합성 빛 번짐
+    // 가산 합성 빛 번짐 (스프라이트가 뿌옇게 날아가지 않도록 은은하게 절제)
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const glowBoost = 0.55 + atm.night * 0.55;
+    const glowBoost = 0.45 + atm.night * 0.45;
     const tGlow = this.glowSprites[style.light] || this.glowSprites.gold;
-    const tR = (170 + (view.tree || 1) * 16) * (0.95 + 0.05 * Math.sin(t * 2.2));
-    ctx.globalAlpha = 0.42 * glowBoost;
+    const tR = (155 + (view.tree || 1) * 14) * (0.95 + 0.05 * Math.sin(t * 2.2));
+    ctx.globalAlpha = 0.16 * glowBoost;
     ctx.drawImage(tGlow, -tR, -35 - tR, tR * 2, tR * 2);
 
     if ((view.fac?.furnace || 0) > 0) {
       const fz = ZONES[0];
-      const fR = (88 + (view.fac.furnace || 1) * 6) * (0.92 + 0.08 * Math.sin(t * 7));
-      ctx.globalAlpha = 0.52 * glowBoost;
+      const fR = (80 + (view.fac.furnace || 1) * 5) * (0.92 + 0.08 * Math.sin(t * 7));
+      ctx.globalAlpha = 0.22 * glowBoost;
       ctx.drawImage(this.glowSprites.fire, fz.x - fR, fz.y - 24 - fR, fR * 2, fR * 2);
     }
     if (decor.includes('lanterns')) {
-      ctx.globalAlpha = 0.45 * glowBoost;
+      ctx.globalAlpha = 0.18 * glowBoost;
       for (const [lx, ly] of [[-120, -40], [120, -40], [-120, 140], [120, 140]]) {
         ctx.drawImage(this.glowSprites.gold, lx - 48, ly - 32 - 48, 96, 96);
       }
@@ -1259,17 +1294,11 @@ export class SnowWorld {
     }
     ctx.restore();
 
-    // 시간대별 대기 안개 (캐시된 그라디언트 재사용)
-    const fogKey = `${Math.round(atm.top[0])},${Math.round(atm.top[1])},${atm.top[3].toFixed(2)},${atm.bot[3].toFixed(2)}`;
-    let fog = this.fogGradCache[fogKey];
-    if (!fog) {
-      if (Object.keys(this.fogGradCache).length > 32) this.fogGradCache = {};
-      fog = ctx.createLinearGradient(0, 0, 0, H);
-      fog.addColorStop(0, `rgba(${Math.round(atm.top[0])},${Math.round(atm.top[1])},${Math.round(atm.top[2])},${atm.top[3].toFixed(3)})`);
-      fog.addColorStop(1, `rgba(${Math.round(atm.bot[0])},${Math.round(atm.bot[1])},${Math.round(atm.bot[2])},${atm.bot[3].toFixed(3)})`);
-      this.fogGradCache[fogKey] = fog;
+    // 맑은 날씨에는 뿌연 전체 화면 안개를 생략해 모든 이미지의 선명도·대비를 100% 유지!
+    if (this.blizzardAlpha > 0.05) {
+      ctx.fillStyle = `rgba(180, 210, 245, ${(0.12 * this.blizzardAlpha).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
     }
-    ctx.fillStyle = fog; ctx.fillRect(0, 0, W, H);
 
     // 3겹 원근 눈 내림 (객체 풀 재사용 + 알파 0.80 이하)
     const bz = this.blizzardAlpha;
@@ -1402,12 +1431,15 @@ export class SnowWorld {
     const p = this.player;
 
     for (const lb of sorted) {
-      ctx.font = '800 11px system-ui, sans-serif';
-      const w1 = ctx.measureText(lb.title).width;
+      if (!this.textWidthCache) this.textWidthCache = {};
+      const k1 = `t:${lb.title}`;
+      let w1 = this.textWidthCache[k1];
+      if (w1 === undefined) { ctx.font = '800 11px system-ui, sans-serif'; w1 = this.textWidthCache[k1] = ctx.measureText(lb.title).width; }
       let w2 = 0;
       if (lb.sub) {
-        ctx.font = '700 10px system-ui, sans-serif';
-        w2 = ctx.measureText(lb.sub).width;
+        const k2 = `s:${lb.sub}`;
+        w2 = this.textWidthCache[k2];
+        if (w2 === undefined) { ctx.font = '700 10px system-ui, sans-serif'; w2 = this.textWidthCache[k2] = ctx.measureText(lb.sub).width; }
       }
       const bw = Math.max(w1, w2) + 16;
       const bh = lb.sub ? 34 : 20;
@@ -1475,9 +1507,8 @@ export class SnowWorld {
     ctx.restore();
 
     for (const [ix, iy, irx, iry] of [[310, 220, 62, 28], [-440, -110, 56, 26]]) {
-      const ig = ctx.createLinearGradient(ix - irx, iy - iry, ix + irx, iy + iry);
-      ig.addColorStop(0, 'rgba(165, 225, 255, 0.58)'); ig.addColorStop(0.5, 'rgba(225, 248, 255, 0.72)'); ig.addColorStop(1, 'rgba(130, 195, 240, 0.52)');
-      ctx.fillStyle = ig; ctx.beginPath(); ctx.ellipse(ix, iy, irx, iry, -0.15, 0, 6.29); ctx.fill();
+      ctx.fillStyle = 'rgba(175, 228, 255, 0.56)';
+      ctx.beginPath(); ctx.ellipse(ix, iy, irx, iry, -0.15, 0, 6.29); ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 1.8;
       ctx.beginPath(); ctx.moveTo(ix - irx * 0.4, iy - iry * 0.2); ctx.lineTo(ix + irx * 0.2, iy - iry * 0.45); ctx.stroke();
     }
@@ -1743,10 +1774,12 @@ export class SnowWorld {
     if (sheet) {
       const cellW = 384, cellH = 512;
       const h = 88, w = h * (cellW / cellH);
+      const cachedFrame = this.getSheetFrame(this.heroFrames || (this.heroFrames = {}), 'hero_sheet', cellW, cellH, frameIdx, w, h);
       ctx.translate(0, -hop);
       ctx.rotate(p.tilt * 0.65);
       ctx.scale(p.dir * sqX, sqY);
-      ctx.drawImage(sheet, frameIdx * cellW, 0, cellW, cellH, -w / 2, -h + 4, w, h);
+      if (cachedFrame) ctx.drawImage(cachedFrame, -w / 2, -h + 4, w, h);
+      else ctx.drawImage(sheet, frameIdx * cellW, 0, cellW, cellH, -w / 2, -h + 4, w, h);
       ctx.restore();
       return;
     }
@@ -1804,8 +1837,10 @@ export class SnowWorld {
       const cellW = 320, cellH = 384;
       const h = 54, wd = h * (cellW / cellH);
       const fIdx = w.frameIdx || 0;
+      const cachedFrame = this.getSheetFrame(this.workerFrames || (this.workerFrames = {}), 'worker_sheet', cellW, cellH, fIdx, wd, h);
       ctx.translate(0, -hop); ctx.scale(w.dir, 1);
-      ctx.drawImage(sheet, fIdx * cellW, 0, cellW, cellH, -wd / 2, -h + 4, wd, h);
+      if (cachedFrame) ctx.drawImage(cachedFrame, -wd / 2, -h + 4, wd, h);
+      else ctx.drawImage(sheet, fIdx * cellW, 0, cellW, cellH, -wd / 2, -h + 4, wd, h);
       ctx.restore(); return;
     }
     const sp = this.getSprite('worker');
