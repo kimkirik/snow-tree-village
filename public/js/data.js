@@ -33,11 +33,11 @@ export function treeCost(lv) {
 // 맵 위 건설/업그레이드 존 (직접 걸어가서 밟으면 자원이 날아가며 지어짐!)
 export const ZONES = [
   { id: 'furnace', name: '거대 화로', desc: '마을 온도를 높이고 눈보라를 막습니다.', x: 0, y: 215, color: '#ff823a', baseCost: { wood: 10, gold: 20 } },
-  { id: 'market', name: '설원 교역소', desc: '통나무·고기를 팔아 골드를 벌어요. 레벨↑ 판매가↑', x: 200, y: 70, color: '#ffd447', baseCost: { wood: 12, meat: 5 } },
-  { id: 'lumber', name: '벌목 캠프', desc: 'AI 벌목꾼을 보내 통나무를 자동 채집합니다.', x: -210, y: 65, color: '#d99552', baseCost: { wood: 14, gold: 30 } },
-  { id: 'kitchen', name: '사냥꾼 주방', desc: '고기를 구워 주민 만족도와 식량을 책임집니다.', x: -160, y: -130, color: '#ff7a6b', baseCost: { wood: 14, meat: 8, gold: 35 } },
+  { id: 'market', name: '설원 교역소', desc: '물품을 골드와 사고팔거나 서로 다른 물품끼리 교환해요.', x: 200, y: 70, color: '#ffd447', baseCost: { wood: 12, meat: 5 } },
+  { id: 'lumber', name: '목재소', desc: '나무(목재)를 갖다주고 자동 벌목하는 목재소입니다.', x: -210, y: 65, color: '#d99552', baseCost: { wood: 14, gold: 30 } },
+  { id: 'kitchen', name: '식량창고', desc: '식량(고기·작물·생선·조개)을 갖다주는 식량창고입니다.', x: -160, y: -130, color: '#ff7a6b', baseCost: { wood: 14, meat: 8, gold: 35 } },
   { id: 'housing', name: '따뜻한 숙소', desc: '마을 주민과 AI 일꾼이 늘어납니다.', x: 170, y: -125, color: '#7cc8ff', baseCost: { wood: 16, meat: 6, gold: 40 } },
-  { id: 'mine', name: '수정 채광소', desc: '광석과 태양 정수를 자동으로 채굴합니다.', x: 0, y: -200, color: '#b4a5ff', baseCost: { wood: 20, gold: 60 } },
+  { id: 'mine', name: '폐광', desc: '골드와 광석을 갖다주고 태양 정수로 정제하는 폐광입니다.', x: 0, y: -200, color: '#b4a5ff', baseCost: { wood: 20, gold: 60 } },
 ];
 
 export const CAMP_INFO = {
@@ -57,24 +57,24 @@ export const CAMP_INFO = {
   },
   market: {
     id: 'market', name: '설원 교역소', x: 200, y: 70,
-    role: '등짐 자원을 팔아 골드를 벌고 판매 단가를 올리는 곳',
-    give: '판매 패드: 등짐 자원(목재·고기·작물·생선·조개·광석) / 강화 자원',
-    get: '판매 시 즉시 골드 획득 · 강화 시 판매 단가 +2G 증가',
-    intro: '촌장: 여기가 설원 교역소예요. 등짐 자원을 판매 패드에서 팔면 골드를 얻을 수 있어요.',
+    role: '모든 물품을 골드와 사고팔거나 서로 다른 물품끼리 교환하는 곳',
+    give: '목재·고기·작물·생선·조개·광석·태양 정수 또는 골드',
+    get: '교환한 물품/골드 즉시 획득 · 강화 시 판매 단가 +2G',
+    intro: '촌장: 여기가 설원 교역소예요. [교환소 열기]로 물품과 골드를 자유롭게 교환하세요!',
   },
   lumber: {
-    id: 'lumber', name: '벌목 캠프', x: -210, y: 65,
-    role: '목재를 자동 생산하고 AI 벌목꾼을 보내는 곳',
-    give: '건설/강화 자원 (목재·골드)',
-    get: '초당 목재 자동 생산(+0.4/s) · Lv.2마다 AI 일꾼 +1',
-    intro: '촌장: 여기가 벌목 캠프예요. 지어 두면 목재가 자동으로 쌓이고 일꾼도 늘어나요.',
+    id: 'lumber', name: '목재소', x: -210, y: 65,
+    role: '등짐의 나무(목재)를 내려놓고 자동 벌목하는 목재소',
+    give: '등짐 목재 입고 / 건설·강화 자원 (목재·골드)',
+    get: '나무 보관 완료 · 자동 생산(+0.14/s) · Lv.2마다 일꾼 +1',
+    intro: '촌장: 나무(목재)는 서쪽 목재소에 갖다주면 깔끔하게 보관됩니다!',
   },
   kitchen: {
-    id: 'kitchen', name: '사냥꾼 주방', x: -160, y: -130,
-    role: '고기를 자동 생산해 마을 식량을 책임지는 곳',
-    give: '건설/강화 자원 (목재·고기·골드)',
-    get: '초당 고기 자동 생산(+0.25/s)',
-    intro: '촌장: 여기가 사냥꾼 주방이에요. 고기를 자동으로 채워 줘서 세계수 성장에 큰 도움이 돼요.',
+    id: 'kitchen', name: '식량창고', x: -160, y: -130,
+    role: '등짐의 식량(고기·작물·생선·조개)을 보관하는 식량창고',
+    give: '등짐 식량 입고 / 건설·강화 자원 (목재·고기·골드)',
+    get: '식량 보관 완료 · 고기 자동 생산(+0.12/s)',
+    intro: '촌장: 고기·작물·생선·조개 같은 식량은 북서쪽 식량창고에 갖다주세요!',
   },
   housing: {
     id: 'housing', name: '따뜻한 숙소', x: 170, y: -125,
@@ -84,11 +84,11 @@ export const CAMP_INFO = {
     intro: '촌장: 여기가 따뜻한 숙소예요. 레벨을 올리면 마을을 돕는 AI 일꾼이 늘어나요.',
   },
   mine: {
-    id: 'mine', name: '수정 채광소', x: 0, y: -200,
-    role: '광석과 희귀한 태양 정수를 자동 채굴하는 곳',
-    give: '건설/강화 자원 (목재·골드)',
-    get: '광석(+0.25/s) 및 태양 정수(+0.04/s) 자동 생산',
-    intro: '촌장: 여기가 수정 채광소예요. 희귀한 광석과 태양 정수를 자동으로 캐 줘요.',
+    id: 'mine', name: '폐광', x: 0, y: -200,
+    role: '골드와 광석을 갖다주고 태양 정수로 정제하는 폐광',
+    give: '등짐 광석 입고 또는 [골드 납품] 시 100G',
+    get: '광석 자동 채굴 · 골드 100G 납품 시 태양 정수 +2 & 칭호 +1P',
+    intro: '촌장: 골드와 광석은 북쪽 폐광에 갖다주면 태양 정수로 정제할 수 있어요!',
   },
   greenhouse: {
     id: 'greenhouse', name: '온실 농장', x: -430, y: 185,
@@ -200,6 +200,32 @@ export const ACHIEVEMENTS = [
 ];
 
 // 마을 ID 기반으로 결정되는 특산품 거래 목록 (다른 마을과 거래!)
+export const MARKET_EXCHANGES = [
+  // 물품 → 골드 판매
+  { cat: 'sell', give: 'wood', giveAmt: 1, get: 'gold', getAmt: 6 },
+  { cat: 'sell', give: 'crop', giveAmt: 1, get: 'gold', getAmt: 10 },
+  { cat: 'sell', give: 'meat', giveAmt: 1, get: 'gold', getAmt: 12 },
+  { cat: 'sell', give: 'ore', giveAmt: 1, get: 'gold', getAmt: 14 },
+  { cat: 'sell', give: 'fish', giveAmt: 1, get: 'gold', getAmt: 16 },
+  { cat: 'sell', give: 'shell', giveAmt: 1, get: 'gold', getAmt: 18 },
+  { cat: 'sell', give: 'essence', giveAmt: 1, get: 'gold', getAmt: 35 },
+  // 골드 → 물품 구매
+  { cat: 'buy', give: 'gold', giveAmt: 10, get: 'wood', getAmt: 1 },
+  { cat: 'buy', give: 'gold', giveAmt: 16, get: 'crop', getAmt: 1 },
+  { cat: 'buy', give: 'gold', giveAmt: 18, get: 'meat', getAmt: 1 },
+  { cat: 'buy', give: 'gold', giveAmt: 22, get: 'ore', getAmt: 1 },
+  { cat: 'buy', give: 'gold', giveAmt: 24, get: 'fish', getAmt: 1 },
+  { cat: 'buy', give: 'gold', giveAmt: 26, get: 'shell', getAmt: 1 },
+  { cat: 'buy', give: 'gold', giveAmt: 55, get: 'essence', getAmt: 1 },
+  // 물품 ↔ 물품 직접 교환
+  { cat: 'barter', give: 'wood', giveAmt: 4, get: 'crop', getAmt: 2 },
+  { cat: 'barter', give: 'meat', giveAmt: 3, get: 'fish', getAmt: 2 },
+  { cat: 'barter', give: 'crop', giveAmt: 3, get: 'shell', getAmt: 2 },
+  { cat: 'barter', give: 'fish', giveAmt: 2, get: 'ore', getAmt: 2 },
+  { cat: 'barter', give: 'ore', giveAmt: 2, get: 'essence', getAmt: 1 },
+  { cat: 'barter', give: 'wood', giveAmt: 5, get: 'meat', getAmt: 3 },
+];
+
 export function villageTrades(villageId, treeLv = 3) {
   let h = 0;
   for (const ch of String(villageId || 'v')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;

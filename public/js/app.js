@@ -1,5 +1,5 @@
 // 설원의 세계수 — 메인 컨트롤러 (퀘스트 대화창 · 도움말 · 일시정지 · 등짐 유지 · 눈보라 결과)
-import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, TREE_UNLOCKS, ZONES, CAMP_INFO, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, zoneCost, upgCost, bagCapForLevel, BAG_MAX_CAP, formatDuration, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
+import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, TREE_UNLOCKS, ZONES, CAMP_INFO, MARKET_EXCHANGES, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, zoneCost, upgCost, bagCapForLevel, BAG_MAX_CAP, formatDuration, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
 import { SnowWorld } from './world.js';
 import { sfx, setMuted, unlock, startWind, stopWind, startBgm, pauseBgm, setBgmTension } from './audio.js';
 import { icon } from './icons.js';
@@ -441,6 +441,11 @@ function renderZonePrompt(zone, nextLv, cost) {
       ? `<button class="btn primary sm" disabled>업그레이드 중 (${taskLeftStr})</button>`
       : `<button class="btn primary sm" data-bp="build" ${canAfford ? '' : 'disabled'}>${isTree ? (tp?.readyToGrow ? '성장 시작하기' : '바치기 (성장)') : (curLv === 0 ? '건설 확정하기' : '강화하기')}</button>`;
   const moveBtn = !isPlace && zone.moveTarget ? `<button class="btn sm" data-bp="move">이동</button>` : '';
+  const extraBtn = zone.id === 'market'
+    ? `<button class="btn primary sm" data-bp="open-market">교환소 열기</button>`
+    : zone.id === 'mine'
+      ? `<button class="btn sm" data-bp="deposit-gold" ${Math.floor(S.res.gold || 0) >= 100 ? '' : 'disabled'}>골드 100G → 정수 +2</button>`
+      : '';
 
   el.innerHTML = `
     <div class="build-prompt-head">
@@ -454,12 +459,31 @@ function renderZonePrompt(zone, nextLv, cost) {
     <div class="build-prompt-btns">
       <button class="btn sm" data-bp="cancel">닫기</button>
       ${moveBtn}
+      ${extraBtn}
       ${actionBtn}
     </div>`;
   el.classList.remove('hidden');
   el.querySelector('[data-bp="cancel"]').onclick = () => {
     el.classList.add('hidden');
   };
+  const om = el.querySelector('[data-bp="open-market"]');
+  if (om) {
+    om.onclick = () => { el.classList.add('hidden'); openSheet('market'); };
+  }
+  const dg = el.querySelector('[data-bp="deposit-gold"]');
+  if (dg) {
+    dg.onclick = () => {
+      if (Math.floor(S.res.gold || 0) < 100) return toast('골드 100G가 필요해요!', 'bad');
+      S.res.gold -= 100;
+      S.res.essence = (S.res.essence || 0) + 2;
+      S.titlePoints = (S.titlePoints || 0) + 1;
+      sfx.upgrade();
+      world?.spawnParticles(0, -220, '#b4a5ff', 14, 95, 'spark');
+      world?.addFloater(0, -245, '정수 +2 · +1P!', '#d8cfff');
+      toast('폐광에 골드 100G를 납품해 태양 정수 +2, 칭호 +1P를 얻었어요!', 'good');
+      saveState(); renderHUD(); openCampInfo('mine');
+    };
+  }
   const mv = el.querySelector('[data-bp="move"]');
   if (mv && zone.moveTarget && world) {
     mv.onclick = () => {
@@ -552,7 +576,7 @@ function openSheet(name) {
 function closeSheet() { activeSheet = ''; $('#sheet').classList.add('hidden'); }
 
 function renderSheet() {
-  const titleMap = { upgrade: '장비 강화 · 업적', rank: '설원 랭킹 · 마을 방문', cosmetic: '마을 꾸미기', guest: '방명록 · 설정', trade: '이웃 마을 특산품 거래', visitgb: '마을 방명록' };
+  const titleMap = { upgrade: '장비 강화 · 업적', rank: '설원 랭킹 · 마을 방문', cosmetic: '마을 꾸미기', guest: '방명록 · 설정', market: '교역소 물품 · 골드 교환', trade: '이웃 마을 특산품 거래', visitgb: '마을 방명록' };
   $('#sheet-title').textContent = titleMap[activeSheet] || '메뉴';
   const body = $('#sheet-body');
 
@@ -627,6 +651,27 @@ function renderSheet() {
         <span class="grow"><b>${esc(p.nickname)}</b> ${titleBadge(p.title)}${p.npc ? '<span class="npc">NPC</span>' : ''}<small>${esc(p.villageName)} · 세계수 Lv.${p.tree} · 시설 ${p.facTotal}</small></span>
         <span class="rv">${val(p)}</span>
       </button>`).join('')}</div>`;
+  } else if (activeSheet === 'market') {
+    const mktLv = S.fac.market || 0;
+    const bonus = mktLv * 2;
+    const sec = (title, cat) => `
+      <b style="color:#ffdf9a;font-size:14px">${title}</b>
+      ${MARKET_EXCHANGES.map((tr, i) => ({ tr, i })).filter(({ tr }) => tr.cat === cat).map(({ tr, i }) => {
+        const giveAmt = tr.giveAmt;
+        const getAmt = tr.cat === 'sell' ? tr.getAmt + bonus : tr.getAmt;
+        const have = Math.floor(S.res[tr.give] || 0);
+        const ok = have >= giveAmt;
+        return `<div class="card"><div class="row-sp">
+          <div class="grow"><b>${RES[tr.give].name} ${giveAmt} → ${RES[tr.get].name} ${getAmt}</b><div class="small muted">보유: ${have.toLocaleString('ko-KR')}</div></div>
+          <button class="btn primary sm" data-mkt="${i}" ${ok ? '' : 'disabled'}>교환</button>
+        </div></div>`;
+      }).join('')}`;
+    body.innerHTML = `
+      <div class="row-sp"><span class="muted small">교역소 Lv.${mktLv} 판매 보너스 +${bonus}G</span><span class="pill warm">${icon('gold', 13)} ${Math.floor(S.res.gold || 0).toLocaleString('ko-KR')}G</span></div>
+      ${sec('1. 물품 → 골드 판매', 'sell')}
+      ${sec('2. 골드 → 물품 구매', 'buy')}
+      ${sec('3. 물품 ↔ 물품 직접 교환', 'barter')}
+    `;
   } else if (activeSheet === 'trade' && visitData?.v) {
     const v = visitData.v;
     const trades = villageTrades(v.id, v.tree);
@@ -1038,6 +1083,18 @@ function bind() {
     }
     if (b.dataset.sort) { rankSort = b.dataset.sort; renderSheet(); loadRankings(); return; }
     if (b.dataset.visit) { openVisit(b.dataset.visit); return; }
+    if (b.dataset.mkt !== undefined) {
+      const tr = MARKET_EXCHANGES[+b.dataset.mkt];
+      if (!tr || Math.floor(S.res[tr.give] || 0) < tr.giveAmt) return toast('교환할 자원이 부족해요.', 'bad');
+      const getAmt = tr.cat === 'sell' ? tr.getAmt + (S.fac.market || 0) * 2 : tr.getAmt;
+      S.res[tr.give] -= tr.giveAmt;
+      S.res[tr.get] = (S.res[tr.get] || 0) + getAmt;
+      if (tr.get === 'gold') S.stats.goldEarned = (S.stats.goldEarned || 0) + getAmt;
+      S.stats.trades = (S.stats.trades || 0) + 1;
+      sfx.coin();
+      toast(`교환 완료! ${RES[tr.give].name} -${tr.giveAmt} → ${RES[tr.get].name} +${getAmt}`, 'good');
+      checkAch(); saveState(); renderHUD(); renderSheet(); return;
+    }
     if (b.dataset.trade !== undefined && visitData?.v) {
       const tr = villageTrades(visitData.v.id, visitData.v.tree)[+b.dataset.trade];
       if (!tr || (S.res[tr.give] || 0) < tr.giveAmt) return toast('교환할 자원이 부족해요.', 'bad');

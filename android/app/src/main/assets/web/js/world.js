@@ -379,7 +379,7 @@ export class SnowWorld {
             this.dropoffGuideUntil = performance.now() + 6500;
             this.tapGoal = null;
             this.moveTarget = null;
-            this.hooks.onToast('등짐이 가득 찼어요! 교역소(판매)나 세계수(성장)에 내려놓거나, 강화 메뉴에서 등짐 가방 용량을 늘려 보세요.', 'bad');
+            this.hooks.onToast('등짐이 가득 찼어요! 나무→목재소 · 식량→식량창고 · 광석/골드→폐광 · 물품 교환→교역소를 이용하세요.', 'bad');
           } else if (picked) {
             this.tapGoal = picked;
             this.moveTarget = { x: picked.x, y: picked.y + 18 };
@@ -894,7 +894,7 @@ export class SnowWorld {
         this.fullBagToastAt = performance.now();
         this.dropoffGuideUntil = performance.now() + 6500;
         sfx.bagFull();
-        this.hooks.onToast('등짐이 가득 찼어요! 교역소(판매)나 세계수(성장)에 내려놓거나, 강화 메뉴에서 등짐 가방 용량을 늘려 보세요.', 'bad');
+        this.hooks.onToast('등짐이 가득 찼어요! 나무→목재소 · 식량→식량창고 · 광석/골드→폐광 · 물품 교환→교역소를 이용하세요.', 'bad');
       }
       if (d.age > 0.16 && dist < 88 && canCarry) d.magnet = true;
       else if (!canCarry) d.magnet = false;
@@ -946,6 +946,34 @@ export class SnowWorld {
           this.addFloater(mkt.x, mkt.y - 44, `+${price}G`, '#ffd84d');
           this.hooks.onHUD(); this.hooks.onAch();
         });
+      }
+    }
+
+    // 자원별 전용 보관/납품: 나무 → 목재소, 식량(고기·작물·생선·조개) → 식량창고, 광석 → 폐광
+    const dropRoutes = [
+      { id: 'lumber', types: ['wood'], label: '목재소 보관!' },
+      { id: 'kitchen', types: ['meat', 'crop', 'fish', 'shell'], label: '식량창고 보관!' },
+      { id: 'mine', types: ['ore'], label: '폐광 입고!' },
+    ];
+    if (this.zoneDepositAcc <= 0 && p.bag.length > 0) {
+      for (const route of dropRoutes) {
+        const dz = ZONES.find((z) => z.id === route.id);
+        if (!dz) continue;
+        if (Math.hypot(p.x - dz.x, p.y - (dz.y + 22)) < 68) {
+          const idx = p.bag.findIndex((t) => route.types.includes(t));
+          if (idx >= 0) {
+            const item = p.bag.splice(idx, 1)[0];
+            S.bag = [...p.bag];
+            this.zoneDepositAcc = 0.1;
+            sfx.throwItem();
+            this.spawnFlying(p.x, p.y - 36, dz.x, dz.y - 20, item, () => {
+              this.spawnParticles(dz.x, dz.y - 22, dz.color, 4, 52, 'spark');
+              this.addFloater(dz.x, dz.y - 48, route.label, '#bfe8ff');
+              this.hooks.onHUD();
+            });
+            break;
+          }
+        }
       }
     }
 
