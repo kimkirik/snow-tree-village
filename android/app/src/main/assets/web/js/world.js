@@ -12,7 +12,7 @@ const SPRITE_NAMES = [
   'hero_sheet', 'hero_idle', 'hero_walk', 'hero_attack',
   'pine', 'worldtree',
   'bld_furnace', 'bld_market', 'bld_lumber', 'bld_kitchen', 'bld_housing', 'bld_mine',
-  'animal_deer_sheet', 'animal_boar_sheet', 'pet_fox_sheet', 'pet_bear_sheet',
+  'animal_deer_sheet', 'animal_boar_sheet', 'pet_fox_sheet', 'pet_bear_sheet', 'pet_poodle_sheet',
   'animal_deer', 'animal_boar', 'pet_fox', 'pet_bear',
   'item_wood', 'item_meat', 'item_crop', 'item_fish', 'item_shell', 'item_gold', 'item_ore', 'item_essence',
   'ore_node', 'rock_snow', 'stump', 'greenhouse',
@@ -33,7 +33,7 @@ const CORE_SPRITES = [
   'hero_sheet', 'hero_idle', 'hero_walk', 'hero_attack',
   'pine', 'worldtree',
   'bld_furnace', 'bld_market',
-  'animal_deer_sheet', 'animal_deer',
+  'animal_deer_sheet', 'animal_deer', 'pet_poodle_sheet',
   'item_wood', 'item_meat', 'item_crop', 'item_fish', 'item_shell', 'item_gold', 'item_ore', 'item_essence',
 ];
 
@@ -94,7 +94,7 @@ export class SnowWorld {
     this.fullMoon = false;
     this.fireBuffUntil = 0;
     this.iceBuffUntil = 0;
-    this.dog = { x: -26, y: 272, dir: 1, phase: 0, msg: '', msgUntil: 0 };
+    this.dog = { x: -26, y: 272, dir: 1, phase: 0, moving: false, bag: [], cap: 6, msg: '', msgUntil: 0 };
     this.dropoffGuideUntil = 0;
     this.fullBagToastAt = 0;
     this.lastActionStatus = '';
@@ -929,7 +929,8 @@ export class SnowWorld {
       const meatLimit = Math.max(2, Math.floor(cap / 2));
       const meatInBag = d.type === 'meat' ? p.bag.filter((x) => x === 'meat').length : 0;
       const meatOverflowToVillage = d.type === 'meat' && meatInBag >= meatLimit;
-      const canCarry = d.type === 'essence' || meatOverflowToVillage || p.bag.length < cap;
+      const canDogCarry = this.dog && S.pet?.enabled !== false && (this.dog.bag?.length || 0) < (this.dog.cap || 6) && d.type !== 'essence';
+      const canCarry = d.type === 'essence' || meatOverflowToVillage || p.bag.length < cap || canDogCarry;
       if (!canCarry && d.age > 0.25 && dist < 44 && performance.now() - this.fullBagToastAt > 3000) {
         this.fullBagToastAt = performance.now();
         this.dropoffGuideUntil = performance.now() + 6500;
@@ -942,7 +943,18 @@ export class SnowWorld {
         const dx = p.x - d.x, dy = p.y - d.y, len = Math.max(1, Math.hypot(dx, dy));
         d.x += (dx / len) * 400 * dt; d.y += (dy / len) * 400 * dt;
         if (len < 16) {
-          if (d.type !== 'essence' && !meatOverflowToVillage && p.bag.length >= cap) { d.magnet = false; continue; }
+          if (d.type !== 'essence' && !meatOverflowToVillage && p.bag.length >= cap) {
+            if (this.dog && S.pet?.enabled !== false && (this.dog.bag?.length || 0) < (this.dog.cap || 6)) {
+              this.dog.bag.push(d.type);
+              S.res[d.type] = (S.res[d.type] || 0) + 1;
+              if (S.pet) S.pet.bag = [...this.dog.bag];
+              sfx.pop();
+              this.addFloater(this.dog.x, this.dog.y - 44, `+1 (리치 등짐!)`, '#ffe599');
+              this.drops.splice(i, 1); this.hooks.onHUD();
+              continue;
+            }
+            d.magnet = false; continue;
+          }
           sfx.pop();
           if (d.type === 'essence') { S.res.essence += 1; this.addFloater(p.x, p.y - 54, '+1 태양 정수', '#ffe066'); }
           else if (meatOverflowToVillage) {
@@ -989,13 +1001,13 @@ export class SnowWorld {
       }
     }
 
-    // 자원별 전용 보관/납품: 나무 → 목재소, 식량(고기·작물·생선·조개) → 식량창고, 광석 → 폐광
+    // 자원별 전용 보관/납품: 나무 → 목재소, 식량(고기·작물·생선·조개) → 식량창고, 광석 → 폐광 (플레이어 + 리치 등짐 함께 납품!)
     const dropRoutes = [
       { id: 'lumber', types: ['wood'], label: '목재소 보관!' },
       { id: 'kitchen', types: ['meat', 'crop', 'fish', 'shell'], label: '식량창고 보관!' },
       { id: 'mine', types: ['ore'], label: '폐광 입고!' },
     ];
-    if (this.zoneDepositAcc <= 0 && p.bag.length > 0) {
+    if (this.zoneDepositAcc <= 0 && (p.bag.length > 0 || (this.dog?.bag?.length || 0) > 0)) {
       for (const route of dropRoutes) {
         const dz = ZONES.find((z) => z.id === route.id);
         if (!dz) continue;
@@ -1009,6 +1021,19 @@ export class SnowWorld {
             this.spawnFlying(p.x, p.y - 36, dz.x, dz.y - 20, item, () => {
               this.spawnParticles(dz.x, dz.y - 22, dz.color, 4, 52, 'spark');
               this.addFloater(dz.x, dz.y - 48, route.label, '#bfe8ff');
+              this.hooks.onHUD();
+            });
+            break;
+          }
+          const dIdx = (this.dog?.bag || []).findIndex((t) => route.types.includes(t));
+          if (dIdx >= 0) {
+            const item = this.dog.bag.splice(dIdx, 1)[0];
+            if (S.pet) S.pet.bag = [...this.dog.bag];
+            this.zoneDepositAcc = 0.1;
+            sfx.throwItem();
+            this.spawnFlying(this.dog.x, this.dog.y - 24, dz.x, dz.y - 20, item, () => {
+              this.spawnParticles(dz.x, dz.y - 22, dz.color, 4, 52, 'spark');
+              this.addFloater(dz.x, dz.y - 48, `리치 ${route.label}`, '#ffd89c');
               this.hooks.onHUD();
             });
             break;
@@ -2968,57 +2993,67 @@ export class SnowWorld {
         this.addFloater(p.x, p.y - 68, '❄️ 빙결 버프 12s!', '#8ce6ff');
       }
     }
-    // 2-4. 설원 펫 '리치' 추적 & 반경 110px 드롭 대신 줍기
+    // 2-4. 설원 푸들 펫 '리치' 추적 & 반경 110px 드롭 대신 줍기(보조 등짐 6칸!)
     if (!this.dog || S.pet?.enabled === false) return;
     const d = this.dog;
+    if (!Array.isArray(d.bag)) d.bag = Array.isArray(S.pet?.bag) ? [...S.pet.bag] : [];
     const cap = this.bagCap(S);
-    let targetX = p.x - p.dir * 34, targetY = p.y + 8;
-    if (p.bag.length < cap && this.drops.length > 0) {
+    const dogCap = d.cap || 6;
+    let targetX = p.x - p.dir * 38, targetY = p.y + 8;
+    if ((p.bag.length < cap || d.bag.length < dogCap) && this.drops.length > 0) {
       for (const dr of this.drops) {
         if (dr.age > 0.3 && Math.hypot(dr.x - p.x, dr.y - p.y) < 110) {
           targetX = dr.x; targetY = dr.y;
-          if (Math.hypot(d.x - dr.x, d.y - dr.y) < 22) { dr.magnet = true; }
+          if (Math.hypot(d.x - dr.x, d.y - dr.y) < 24) { dr.magnet = true; }
           break;
         }
       }
     }
     const dx = targetX - d.x, dy = targetY - d.y, dist = Math.hypot(dx, dy);
     if (dist > 8) {
-      d.x += (dx / dist) * Math.min(dist, 165 * dt);
-      d.y += (dy / dist) * Math.min(dist, 165 * dt);
+      d.moving = true;
+      d.x += (dx / dist) * Math.min(dist, 168 * dt);
+      d.y += (dy / dist) * Math.min(dist, 168 * dt);
       d.dir = dx >= 0 ? 1 : -1;
       d.phase += dt * 10;
+    } else {
+      d.moving = false;
     }
   }
 
   drawDog(ctx, S, t, atm) {
     const d = this.dog;
     if (!d) return;
-    const hop = Math.abs(Math.sin(d.phase)) * 2.5;
-    this.drawShadow(ctx, d.x, d.y + 2, 13, 5, atm);
+    const hop = d.moving ? Math.abs(Math.sin(d.phase)) * 2.4 : 0;
+    this.drawShadow(ctx, d.x, d.y + 2, 16, 6, atm);
     ctx.save();
     ctx.translate(d.x, d.y - hop);
     ctx.scale(d.dir, 1);
-    const sp = this.getSprite('pet_fox_sheet');
+    const sp = this.getSprite('pet_poodle_sheet');
     if (sp) {
-      const fIdx = Math.floor(d.phase % 6);
-      ctx.filter = 'brightness(1.08) contrast(1.04)';
-      ctx.drawImage(sp, fIdx * 222, 0, 222, 150, -21, -26, 42, 29);
+      const fIdx = d.moving ? Math.floor(d.phase % 6) : 0;
+      const cache = this.dogFrames || (this.dogFrames = {});
+      const dw = 54, dh = 44;
+      const cf = this.getSheetFrame(cache, 'pet_poodle_sheet', 220, 180, fIdx, dw, dh);
+      if (cf) ctx.drawImage(cf, -dw / 2, -dh + 6, dw, dh);
+      else ctx.drawImage(sp, fIdx * 220, 0, 220, 180, -dw / 2, -dh + 6, dw, dh);
     } else {
-      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(0, -10, 10, 7, 0, 0, 6.29); ctx.fill();
-      ctx.beginPath(); ctx.arc(8, -14, 5.5, 0, 6.29); ctx.fill();
+      ctx.fillStyle = '#925832'; ctx.beginPath(); ctx.ellipse(0, -12, 12, 8, 0, 0, 6.29); ctx.fill();
+      ctx.beginPath(); ctx.arc(9, -17, 6, 0, 6.29); ctx.fill();
     }
     ctx.restore();
     ctx.save();
     ctx.font = '700 9.5px system-ui, sans-serif'; ctx.textAlign = 'center';
     const petName = (S?.pet?.name || '리치').slice(0, 8);
+    const bagLen = d.bag?.length || 0;
+    const label = bagLen > 0 ? `${petName} (${bagLen}/${d.cap || 6})` : petName;
     ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(10,16,38,0.88)';
-    ctx.strokeText(petName, d.x, d.y - 31); ctx.fillStyle = '#d8f0ff'; ctx.fillText(petName, d.x, d.y - 31);
+    ctx.strokeText(label, d.x, d.y - 42); ctx.fillStyle = bagLen > 0 ? '#ffe599' : '#f2d8bf'; ctx.fillText(label, d.x, d.y - 42);
     if (d.msg && performance.now() < d.msgUntil) {
       const mw = Math.max(66, d.msg.length * 9.5);
       ctx.fillStyle = 'rgba(255,255,255,0.95)';
-      roundRect(ctx, d.x - mw / 2, d.y - 58, mw, 20, 10); ctx.fill();
-      ctx.fillStyle = '#142038'; ctx.fillText(d.msg, d.x, d.y - 45);
+      roundRect(ctx, d.x - mw / 2, d.y - 68, mw, 20, 10); ctx.fill();
+      ctx.fillStyle = '#142038'; ctx.fillText(d.msg, d.x, d.y - 55);
     }
     ctx.restore();
     void t;

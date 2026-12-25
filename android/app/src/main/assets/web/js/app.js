@@ -122,7 +122,10 @@ function loadState() {
 let isResetting = false;
 function saveState() {
   if (!S || isResetting) return;
-  if (world) S.bag = [...world.player.bag];
+  if (world) {
+    S.bag = [...world.player.bag];
+    if (S.pet && Array.isArray(world.dog?.bag)) S.pet.bag = [...world.dog.bag];
+  }
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch {}
 }
 
@@ -648,7 +651,7 @@ function renderSheet() {
       }).join('')}</div>`;
     body.innerHTML = `
       <div class="row-sp"><span class="muted small">P 획득: 업적 · 눈보라 생존 · 퀘스트</span><span class="pill warm">${icon('medal', 12)} ${S.titlePoints}P</span></div>
-      <div class="card"><div class="row-sp"><div class="grow"><b>설원 강아지 펫 이름</b><div class="small muted">반경 110px 드롭 대신 줍기 · 눈보라/이벤트 알림</div></div><input id="pet-name-in" maxlength="8" value="${esc(S.pet?.name || '리치')}" style="width:92px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.22);background:rgba(10,16,38,0.85);color:#fff" /><button class="btn primary sm" data-act="save-pet-name">저장</button></div></div>
+      <div class="card"><div class="row-sp"><div class="grow"><b>갈색 스탠다드 푸들 펫 이름</b><div class="small muted">보조 등짐 ${(S.pet?.bag?.length || 0)}/6칸 나눠 들기 · 반경 110px 줍기 · 알림</div></div><input id="pet-name-in" maxlength="8" value="${esc(S.pet?.name || '리치')}" style="width:92px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,0.22);background:rgba(10,16,38,0.85);color:#fff" /><button class="btn primary sm" data-act="save-pet-name">저장</button></div></div>
       ${sec('설원 하늘 테마', 'sky')}${sec('세계수 불빛 색', 'light')}${sec('마을 장식 (실제 버프 적용)', 'decor')}`;
   } else if (activeSheet === 'rank') {
     const server = (rankState.list || []).filter((p) => p.id !== S.playerId && !isTestVillage(p));
