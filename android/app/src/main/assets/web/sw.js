@@ -1,4 +1,4 @@
-const CACHE = 'stv-v31';
+const CACHE = 'stv-v32';
 const ASSETS = [
   './',
   './index.html',

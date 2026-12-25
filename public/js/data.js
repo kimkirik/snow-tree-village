@@ -152,12 +152,12 @@ export const WEAPONS = [
   { id: 'bow', name: '화살', desc: '원거리 발사 · 사거리 230 · 공격력 ×4.2', cost: 750, range: 230, mult: 4.2, cd: 0.30, ranged: true },
 ];
 
-// Lv.10 이상 5분마다 몰려오는 침공 페이즈 (무한 순환 · 웨이브 분할 스폰)
+// Lv.10 이상 5분마다 몰려오는 침공 페이즈 (무한 순환 · 웨이브 분할 스폰 · 체력 3배 상향)
 export const RAID_INTERVAL_MS = 300000; // 5분
 export const RAID_PHASES = [
-  { kind: 'boar', name: '멧돼지 무리', waves: [4, 3], speed: 36, baseHp: 160, baseAtk: 12 },
-  { kind: 'wolf', name: '늑대 무리', waves: [4, 3, 3], speed: 48, baseHp: 210, baseAtk: 16 },
-  { kind: 'raider', name: '옆 마을 사람들', waves: [4, 4, 4], speed: 40, baseHp: 280, baseAtk: 22 },
+  { kind: 'boar', name: '멧돼지 무리', waves: [4, 3], speed: 36, baseHp: 480, baseAtk: 12 },
+  { kind: 'wolf', name: '늑대 무리', waves: [4, 3, 3], speed: 48, baseHp: 630, baseAtk: 16 },
+  { kind: 'raider', name: '옆 마을 사람들', waves: [4, 4, 4], speed: 40, baseHp: 840, baseAtk: 22 },
 ];
 
 // 플레이어 장비/능력 업그레이드 (골드로 구매)

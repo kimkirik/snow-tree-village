@@ -2666,6 +2666,7 @@ export class SnowWorld {
     // 모든 살아 있는 주민 HP 초기화
     for (const w of this.workers) { w.hp = w.maxHp || 100; w.downTimer = 0; }
     sfx.warn();
+    this.dogBark?.('멍! 침공이다!', 4.5);
     const aliveNpc = this.workers.filter((w) => (w.downTimer || 0) <= 0).length;
     this.hooks.onToast?.(`⚔️ [페이즈 ${this.raidPhase}] ${spec.name} 침공! 적들이 주민(NPC)을 공격합니다!`, 'bad');
     this.hooks.onRaidState?.({
@@ -2993,10 +2994,39 @@ export class SnowWorld {
         this.addFloater(p.x, p.y - 68, '❄️ 빙결 버프 12s!', '#8ce6ff');
       }
     }
-    // 2-4. 설원 푸들 펫 '리치' 추적 & 반경 110px 드롭 대신 줍기(보조 등짐 6칸!)
+    // 2-4. 설원 푸들 펫 '리치' — 침공 시 적에게 먼저 달려가 물기! 평상시 드롭 줍기(보조 등짐 6칸!)
     if (!this.dog || S.pet?.enabled === false) return;
     const d = this.dog;
     if (!Array.isArray(d.bag)) d.bag = Array.isArray(S.pet?.bag) ? [...S.pet.bag] : [];
+    d.biteCd = Math.max(0, (d.biteCd || 0) - dt);
+    if (this.raidActive && this.enemies.length > 0) {
+      let targetEn = null, bestEd = 9999;
+      for (const en of this.enemies) {
+        const ed = Math.hypot(en.x - d.x, en.y - d.y);
+        if (ed < bestEd) { bestEd = ed; targetEn = en; }
+      }
+      if (targetEn) {
+        const dx = targetEn.x - d.x, dy = targetEn.y - d.y;
+        if (bestEd > 32) {
+          d.moving = true;
+          d.x += (dx / bestEd) * Math.min(bestEd, 245 * dt);
+          d.y += (dy / bestEd) * Math.min(bestEd, 245 * dt);
+          d.dir = dx >= 0 ? 1 : -1;
+          d.phase += dt * 14;
+        } else {
+          d.moving = false;
+          d.dir = dx >= 0 ? 1 : -1;
+          if (d.biteCd <= 0) {
+            d.biteCd = 0.72;
+            const biteDmg = Math.max(20, Math.round(this.axePower(S) * 16 * (1 + (S.weaponLv || 0) * 0.35)));
+            this.damageEnemy(S, targetEn, biteDmg, 'dog');
+            this.addFloater(targetEn.x, targetEn.y - 68, `멍! -${biteDmg}`, '#ffd89c');
+            if (Math.random() < 0.28) this.dogBark('멍! 저리 가!', 1.8);
+          }
+        }
+        return;
+      }
+    }
     const cap = this.bagCap(S);
     const dogCap = d.cap || 6;
     let targetX = p.x - p.dir * 38, targetY = p.y + 8;
