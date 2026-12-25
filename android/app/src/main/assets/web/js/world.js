@@ -2289,27 +2289,29 @@ export class SnowWorld {
     if (!this.rareEvent) {
       if (now >= (this.nextEventAt || 0)) {
         const pool = [
-          { kind: 'golden_deer', name: '황금 사슴', speed: 46 },
-          { kind: 'golden_boar', name: '황금 멧돼지', speed: 52 },
-          { kind: 'treasure_sled', name: '보물 썰매', speed: 34 },
-          { kind: 'meteor', name: '떨어지는 별똥별', speed: 0 },
+          { kind: 'golden_deer', name: '황금 사슴', speed: 46, maxHp: 3000 },
+          { kind: 'golden_boar', name: '황금 멧돼지', speed: 52, maxHp: 4000 },
+          { kind: 'treasure_sled', name: '보물 썰매', speed: 34, maxHp: 3500 },
+          { kind: 'meteor', name: '떨어지는 별똥별', speed: 0, maxHp: 4000 },
         ];
         const pick = pool[Math.floor(Math.random() * pool.length)];
         const ang = Math.random() * Math.PI * 2;
         const r = pick.kind === 'meteor' ? 150 + Math.random() * 110 : 190 + Math.random() * 120;
         this.rareEvent = {
           ...pick,
+          hp: pick.maxHp,
+          wobble: 0,
+          hitCd: 0,
           x: Math.max(-360, Math.min(360, Math.cos(ang) * r)),
           y: Math.max(-180, Math.min(280, Math.sin(ang) * r * 0.72)),
           tx: (Math.random() - 0.5) * 420,
           ty: -60 + Math.random() * 240,
           dir: 1,
           phase: 0,
-          expiresAt: now + 22000,
         };
         sfx.warn();
         this.spawnFireworks(this.rareEvent.x, this.rareEvent.y - 18);
-        this.hooks.onToast?.(`★ 희귀 이벤트! 「${pick.name}」 출현! (22초 안에 눌러서 잡으세요)`, 'good');
+        this.hooks.onToast?.(`★ 희귀 이벤트! 「${pick.name}」 출현! 눌러서 잡아 보세요!`, 'good');
         this.hooks.onRareEvent?.(this.rareEvent);
       }
       return;
@@ -2317,6 +2319,8 @@ export class SnowWorld {
 
     const ev = this.rareEvent;
     ev.phase += dt * 7;
+    if (ev.wobble > 0) ev.wobble = Math.max(0, ev.wobble - dt * 4);
+    if (ev.hitCd > 0) ev.hitCd = Math.max(0, ev.hitCd - dt);
     if (ev.speed > 0) {
       const dx = ev.tx - ev.x, dy = ev.ty - ev.y, d = Math.hypot(dx, dy);
       if (d < 18) {
@@ -2330,47 +2334,59 @@ export class SnowWorld {
     }
 
     const pd = Math.hypot(this.player.x - ev.x, this.player.y - ev.y);
-    if (pd < 58) {
-      const rewardGold = Math.max(120, Math.round(S.tree * 140 + (S.res.gold || 0) * 0.08));
-      const rewardWood = 6 + S.tree * 2;
-      const rewardMeat = 4 + S.tree;
-      const rewardEss = 3 + Math.floor(S.tree * 0.8);
-      S.res.gold += rewardGold;
-      S.res.wood += rewardWood;
-      S.res.meat += rewardMeat;
-      S.res.essence += rewardEss;
-      S.titlePoints = (S.titlePoints || 0) + 5;
-      sfx.levelUp();
-      this.cam.shake = 6;
-      this.spawnFireworks(ev.x, ev.y - 24);
-      this.addFloater(ev.x, ev.y - 64, `+${rewardGold.toLocaleString('ko-KR')}G · 정수 +${rewardEss}!`, '#ffd84d');
-      this.hooks.onToast?.(`★ ${ev.name} 포획 대박! 골드 +${rewardGold.toLocaleString('ko-KR')}G · 목재 +${rewardWood} · 고기 +${rewardMeat} · 정수 +${rewardEss} · +5P`, 'good');
-      this.rareEvent = null;
-      this.tapGoal = null;
-      this.nextEventAt = now + 48000 + Math.random() * 20000;
-      this.hooks.onRareEvent?.(null);
-      this.hooks.onSyncDirty?.();
-      this.hooks.onHUD?.();
-      return;
-    }
+    if (pd < 74 && ev.hitCd <= 0) {
+      const baseDmg = this.axePower(S);
+      const critChance = Math.min(0.45, 0.14 + (S.upg?.axe || 0) * 0.015);
+      const isCrit = Math.random() < critChance;
+      const dmg = Math.max(1, Math.round(baseDmg * (isCrit ? 2.2 : 1)));
+      ev.hp = Math.max(0, ev.hp - dmg);
+      ev.wobble = isCrit ? 1.4 : 0.9;
+      ev.hitCd = 0.34;
+      this.player.dir = ev.x >= this.player.x ? 1 : -1;
+      this.player.squash = isCrit ? 1.25 : 0.95;
+      this.cam.shake = Math.max(this.cam.shake, isCrit ? 4.5 : 2.2);
+      sfx.hunt();
+      this.spawnParticles(ev.x, ev.y - 24, isCrit ? '#ffd84d' : '#ffeaa0', isCrit ? 10 : 5, 110, 'spark');
+      this.addFloater(ev.x + (Math.random() - 0.5) * 20, ev.y - 68, isCrit ? `★ -${dmg}` : `-${dmg}`, isCrit ? '#ffd84d' : '#fff2b8');
 
-    if (now >= ev.expiresAt) {
-      this.hooks.onToast?.(`${ev.name}이(가) 설원 너머로 사라졌어요.`, 'bad');
-      this.rareEvent = null;
-      if (this.tapGoal?.type === 'event') this.tapGoal = null;
-      this.nextEventAt = now + 45000 + Math.random() * 20000;
-      this.hooks.onRareEvent?.(null);
-    } else {
-      this.hooks.onRareEvent?.(ev);
+      // 긴 전투 중 타격마다 소량 골드 보너스 드롭
+      const chipGold = isCrit ? 4 : 2;
+      S.res.gold += chipGold;
+      this.hooks.onHUD?.();
+
+      if (ev.hp <= 0) {
+        const rewardGold = Math.max(120, Math.round(S.tree * 140 + (S.res.gold || 0) * 0.08));
+        const rewardWood = 6 + S.tree * 2;
+        const rewardMeat = 4 + S.tree;
+        const rewardEss = 3 + Math.floor(S.tree * 0.8);
+        S.res.gold += rewardGold;
+        S.res.wood += rewardWood;
+        S.res.meat += rewardMeat;
+        S.res.essence += rewardEss;
+        S.titlePoints = (S.titlePoints || 0) + 5;
+        sfx.levelUp();
+        this.cam.shake = 7;
+        this.spawnFireworks(ev.x, ev.y - 24);
+        this.addFloater(ev.x, ev.y - 78, `+${rewardGold.toLocaleString('ko-KR')}G · 정수 +${rewardEss}!`, '#ffd84d');
+        this.hooks.onToast?.(`★ ${ev.name} 포획 대박! 골드 +${rewardGold.toLocaleString('ko-KR')}G · 목재 +${rewardWood} · 고기 +${rewardMeat} · 정수 +${rewardEss} · +5P`, 'good');
+        this.rareEvent = null;
+        this.tapGoal = null;
+        this.nextEventAt = now + 48000 + Math.random() * 20000;
+        this.hooks.onRareEvent?.(null);
+        this.hooks.onSyncDirty?.();
+        this.hooks.onHUD?.();
+        return;
+      }
     }
+    this.hooks.onRareEvent?.(ev);
   }
 
   drawRareEvent(ctx, ev, t, atm) {
-    const leftSec = Math.max(0, Math.ceil((ev.expiresAt - performance.now()) / 1000));
     const pulse = 1 + Math.sin(t * 9) * 0.14;
+    const sh = Math.sin((ev.wobble || 0) * 24) * (ev.wobble || 0) * 4;
     this.drawShadow(ctx, ev.x, ev.y + 4, 28, 9, atm);
     ctx.save();
-    ctx.translate(ev.x, ev.y);
+    ctx.translate(ev.x + sh, ev.y);
 
     // 반짝이는 황금 후광 링
     ctx.strokeStyle = 'rgba(255,216,77,0.92)';
@@ -2408,10 +2424,21 @@ export class SnowWorld {
     ctx.font = '800 11px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(12,20,46,0.92)';
-    const lbl = `★ ${ev.name} (${leftSec}초)`;
-    ctx.strokeText(lbl, 0, -78);
+    const lbl = `★ ${ev.name}`;
+    ctx.strokeText(lbl, 0, -90);
     ctx.fillStyle = '#ffd84d';
-    ctx.fillText(lbl, 0, -78);
+    ctx.fillText(lbl, 0, -90);
+    // 1000배 체력 바
+    const hpRatio = Math.max(0, ev.hp / Math.max(1, ev.maxHp));
+    ctx.fillStyle = 'rgba(10,16,38,0.88)';
+    roundRect(ctx, -38, -82, 76, 8, 4); ctx.fill();
+    ctx.fillStyle = '#ffcb47';
+    roundRect(ctx, -37, -81, Math.max(0, 74 * hpRatio), 6, 3); ctx.fill();
+    ctx.font = '700 9px system-ui, sans-serif';
+    const hpTxt = `${Math.ceil(ev.hp).toLocaleString('ko-KR')} / ${ev.maxHp.toLocaleString('ko-KR')}`;
+    ctx.strokeText(hpTxt, 0, -64);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(hpTxt, 0, -64);
     ctx.restore();
   }
 

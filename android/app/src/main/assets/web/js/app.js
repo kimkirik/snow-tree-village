@@ -1112,10 +1112,9 @@ function ensureWorld() {
         const b = $('#top-banner');
         if (!b) return;
         if (!ev) { b.classList.add('hidden'); b.onclick = null; return; }
-        const left = Math.max(0, Math.ceil((ev.expiresAt - performance.now()) / 1000));
         b.className = 'top-banner';
         b.style.cursor = 'pointer';
-        b.textContent = `★ ${ev.name} 출현! 눌러서 잡기 (${left}초)`;
+        b.textContent = `★ ${ev.name} 출현! 눌러서 잡기`;
         b.onclick = () => {
           if (world?.rareEvent) {
             world.tapGoal = { type: 'event', obj: world.rareEvent, x: world.rareEvent.x, y: world.rareEvent.y, label: world.rareEvent.name };
