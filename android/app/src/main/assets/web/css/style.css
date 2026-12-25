@@ -29,6 +29,7 @@ input, textarea, select, code { user-select: text; font-family: inherit; }
 /* 상단 플로팅 HUD (360px 폭에서도 절대 겹치지 않는 깔끔한 2단 구조) */
 #hud-top {
   position: absolute; top: 0; left: 0; right: 0; z-index: 12;
+  max-width: 720px; margin: 0 auto;
   display: flex; flex-direction: column; gap: 6px;
   padding: calc(8px + var(--safe-top)) 10px 0;
   pointer-events: none;
@@ -72,7 +73,7 @@ input, textarea, select, code { user-select: text; font-family: inherit; }
 .rchip.cold { color: #8cd0ff; }
 .rchip.freeze { color: #ff8080; border-color: rgba(255,120,120,0.5); }
 
-/* 상단 고정 현재 퀘스트 목표 체크리스트 */
+/* 상단 고정 현재 퀘스트 목표 체크리스트 & 실시간 연속 퀘스트 */
 .quest-tracker {
   align-self: flex-start;
   padding: 5px 11px; border-radius: 999px;
@@ -80,14 +81,30 @@ input, textarea, select, code { user-select: text; font-family: inherit; }
   color: #fff3cf; font-size: 12px; font-weight: 700;
   box-shadow: 0 4px 12px rgba(0,0,0,0.3); pointer-events: auto;
 }
+.live-quest {
+  align-self: flex-start;
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 5px 11px; border-radius: 12px;
+  background: rgba(14, 34, 62, 0.88); border: 1px solid rgba(99, 223, 152, 0.55);
+  color: #e6fff0; font-size: 12px; font-weight: 700;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.32); pointer-events: auto;
+  cursor: pointer; transition: transform 0.14s ease, border-color 0.2s ease;
+}
+.live-quest:active { transform: scale(0.96); }
+.live-quest .lq-prog { color: #8ce6ff; font-weight: 800; }
+.live-quest .lq-rw { color: var(--gold); font-weight: 800; }
+.live-quest.done { border-color: var(--gold); background: rgba(42, 68, 34, 0.92); }
 
-/* 상단 배너 (눈보라 / 방문) */
+/* 상단 배너 (눈보라 / 방문) — 중앙 세계수·화로 라벨을 가리지 않도록 좌측 하단 슬롯 배치 */
 .top-banner {
-  position: absolute; top: calc(148px + var(--safe-top)); left: 50%; transform: translateX(-50%);
+  position: absolute; top: calc(182px + var(--safe-top)); left: 12px; transform: none;
   z-index: 60; padding: 6px 14px; border-radius: 999px;
   background: rgba(190, 42, 52, 0.94); border: 1.5px solid rgba(255,210,210,0.6);
-  color: #fff; font-size: 12px; font-weight: 800; white-space: nowrap; max-width: 92%; overflow: hidden; text-overflow: ellipsis;
+  color: #fff; font-size: 12px; font-weight: 800; white-space: nowrap; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis;
   box-shadow: 0 6px 20px rgba(0,0,0,0.45); pointer-events: none;
+}
+@media (min-width: 740px) {
+  .top-banner { left: max(12px, calc(50% - 350px)); }
 }
 .top-banner.info { background: rgba(24, 52, 112, 0.94); border-color: rgba(160, 210, 255, 0.6); }
 .top-banner.event {
@@ -99,8 +116,8 @@ input, textarea, select, code { user-select: text; font-family: inherit; }
   animation: pulseEventBanner 1.15s ease-in-out infinite;
 }
 @keyframes pulseEventBanner {
-  0%, 100% { transform: translateX(-50%) scale(1); }
-  50% { transform: translateX(-50%) scale(1.045); }
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.035); }
 }
 @keyframes levelupFlash {
   0% { opacity: 0; }

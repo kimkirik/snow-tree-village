@@ -324,3 +324,99 @@ export const todayKey = () => {
   const d = new Date();
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 };
+
+// 장작 투입 비용 (Lv.1: 10개, Lv.10 이상: 30개, 선형 1→3배)
+export function boostWoodCost(treeLv) {
+  return Math.min(30, Math.round(10 * (1 + 2 * Math.max(0, (treeLv || 1) - 1) / 9)));
+}
+
+// 실시간 연속 퀘스트 (초반 8단계 고정 + 이후 세계수 레벨 비례 무한 생성)
+export const EARLY_LIVE_QUESTS = [
+  { id: 'lq_chop5', title: '소나무 5그루 베기', kind: 'stat', key: 'treesChopped', goal: 5, reward: 25, hint: 'pine' },
+  { id: 'lq_hunt3', title: '고기 3개 사냥하기', kind: 'stat', key: 'hunted', goal: 3, reward: 30, hint: 'animal' },
+  { id: 'lq_lumber1', title: '목재소 건설하기', kind: 'fac', key: 'lumber', goal: 1, reward: 60, hint: 'lumber' },
+  { id: 'lq_boost1', title: '장작 1회 투입해 화로 데우기', kind: 'stat', key: 'boosts', goal: 1, reward: 35, hint: 'boost' },
+  { id: 'lq_kitchen1', title: '식량창고 건설하기', kind: 'fac', key: 'kitchen', goal: 1, reward: 70, hint: 'kitchen' },
+  { id: 'lq_crop4', title: '온실 농장 작물 4개 수확', kind: 'stat', key: 'harvested', goal: 4, reward: 45, hint: 'greenhouse' },
+  { id: 'lq_sell5', title: '교역소에 자원 5개 판매', kind: 'stat', key: 'trades', goal: 5, reward: 50, hint: 'market' },
+  { id: 'lq_furnace2', title: '거대 화로 Lv.2 강화', kind: 'fac', key: 'furnace', goal: 2, reward: 90, hint: 'furnace' },
+];
+
+export function generateLiveQuest(seq, treeLv = 1) {
+  const lv = Math.max(1, treeLv || 1);
+  if (seq < EARLY_LIVE_QUESTS.length) {
+    const q = EARLY_LIVE_QUESTS[seq];
+    return { ...q, seq, base: 0, done: false };
+  }
+  const reward = 25 + lv * 20;
+  const pool = [
+    { kind: 'stat_delta', key: 'treesChopped', goal: 4 + Math.min(12, lv), label: (g) => `소나무 ${g}그루 베기`, hint: 'pine' },
+    { kind: 'stat_delta', key: 'hunted', goal: 2 + Math.min(8, Math.floor(lv / 2)), label: (g) => `동물 ${g}마리 사냥하기`, hint: 'animal' },
+    { kind: 'stat_delta', key: 'seaCaught', goal: 2 + Math.min(6, Math.floor(lv / 2)), label: (g) => `낚시·해루질 ${g}회`, hint: 'fishing' },
+    { kind: 'stat_delta', key: 'mined', goal: 2 + Math.min(8, Math.floor(lv / 2)), label: (g) => `광석 ${g}개 채광하기`, hint: 'mine' },
+    { kind: 'stat_delta', key: 'trades', goal: 3 + Math.min(8, Math.floor(lv / 2)), label: (g) => `교역소 자원 ${g}회 거래`, hint: 'market' },
+    { kind: 'stat_delta', key: 'harvested', goal: 3 + Math.min(8, Math.floor(lv / 2)), label: (g) => `작물 ${g}개 수확하기`, hint: 'greenhouse' },
+    { kind: 'stat_delta', key: 'boosts', goal: 1, label: () => '장작 1회 투입해 화로 데우기', hint: 'boost' },
+  ];
+  const pick = pool[(seq - EARLY_LIVE_QUESTS.length) % pool.length];
+  return {
+    id: `lq_inf_${seq}`,
+    seq,
+    title: pick.label(pick.goal),
+    kind: pick.kind,
+    key: pick.key,
+    goal: pick.goal,
+    reward,
+    hint: pick.hint,
+    base: null,
+    done: false,
+  };
+}
+
+// 일꾼 하루 3끼 · 음식 선호 · 질병 시스템
+export const WORKER_FOODS = ['meat', 'crop', 'fish', 'shell'];
+export const WORKER_FOOD_LABELS = { meat: '고기', crop: '작물', fish: '생선', shell: '조개' };
+export const WORKER_NAMES = ['민수', '지영', '도윤', '하은', '서준', '수아', '예준', '지우', '현우', '소율', '건우', '채원'];
+export function makeWorker(idx) {
+  return {
+    id: `wk_${idx}`,
+    name: WORKER_NAMES[idx % WORKER_NAMES.length],
+    favFood: WORKER_FOODS[idx % WORKER_FOODS.length],
+    mealsToday: 3,
+    fullness: 85,
+    sick: false,
+    sickSec: 0,
+    armed: false,
+    lastMealDay: '',
+  };
+}
+
+// 영토 확장(territoryTier >= 1) 외곽 특수 시설 3종
+export const OUTER_ZONES = [
+  { id: 'powerplant', name: '발전소', desc: '전기(⚡)를 생산해 화로·무기공장·전기 온실을 가동합니다.', x: -580, y: -230, color: '#ffe169', baseCost: { wood: 40, ore: 15, gold: 180 } },
+  { id: 'weapon_factory', name: '무기공장', desc: '전기·광석·목재로 특수 무기를 제작·수리합니다.', x: 560, y: -210, color: '#ff9666', baseCost: { wood: 45, ore: 20, gold: 220 } },
+  { id: 'barracks', name: '병영', desc: '평시 경비 순찰 & 침공 시 건강한 일꾼을 민병대로 무장합니다.', x: 560, y: 150, color: '#8ab8ff', baseCost: { wood: 50, ore: 18, gold: 240 } },
+];
+
+export const SPECIAL_CROPS = {
+  canola: { name: '유채꽃', desc: '바이오 발전 연료 (+전기 출력)', sprite: 'crop_canola', growSec: 26, powerFuel: 18, sellGold: 16 },
+  potato: { name: '감자', desc: '비상 배터리 대체 연료 (+전기 +10)', sprite: 'crop_potato', growSec: 22, powerFuel: 10, sellGold: 12 },
+  strawberry: { name: '설원 딸기', desc: '전기 온실 고부가가치 작물 (전력 ON 시 ×2)', sprite: 'crop_strawberry', growSec: 34, powerFuel: 0, sellGold: 32 },
+  sweetpotato: { name: '고구마', desc: '한파에 강한 안정적 식량 작물', sprite: 'crop_sweetpotato', growSec: 28, powerFuel: 6, sellGold: 18 },
+};
+
+export const CRAFT_WEAPONS = [
+  { id: 'wpn_wood_spear', name: '나무 창', sprite: 'wpn_wood_spear', atk: 28, maxDur: 40, cost: { wood: 8, ore: 0, power: 5 }, desc: '민병대 기본 창' },
+  { id: 'wpn_steel_axe', name: '강철 도끼', sprite: 'wpn_steel_axe', atk: 52, maxDur: 55, cost: { wood: 10, ore: 6, power: 10 }, desc: '근접 강타 무장' },
+  { id: 'wpn_fire_arrow', name: '불화살', sprite: 'wpn_fire_arrow', atk: 78, maxDur: 50, cost: { wood: 12, ore: 8, power: 16 }, desc: '화염 원거리 공격' },
+  { id: 'wpn_frost_spear', name: '빙결 창', sprite: 'wpn_frost_spear', atk: 105, maxDur: 65, cost: { wood: 14, ore: 14, power: 22 }, desc: '적 둔화+강력 빙결 공격' },
+];
+
+export function outerZoneCost(id, lv) {
+  const z = OUTER_ZONES.find((x) => x.id === id);
+  if (!z) return {};
+  const m = Math.pow(1.55, lv);
+  const out = {};
+  for (const [k, v] of Object.entries(z.baseCost)) out[k] = Math.round(v * m);
+  return out;
+}

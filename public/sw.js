@@ -1,4 +1,4 @@
-const CACHE = 'stv-v36';
+const CACHE = 'stv-v37';
 const ASSETS = [
   './',
   './index.html',
@@ -37,6 +37,20 @@ const ASSETS = [
   './sprites/bld_kitchen.webp',
   './sprites/bld_housing.webp',
   './sprites/bld_mine.webp',
+  './sprites/bld_powerplant.webp',
+  './sprites/bld_weapon_factory.webp',
+  './sprites/bld_barracks.webp',
+  './sprites/crop_canola.webp',
+  './sprites/crop_potato.webp',
+  './sprites/crop_strawberry.webp',
+  './sprites/crop_sweetpotato.webp',
+  './sprites/wpn_wood_spear.webp',
+  './sprites/wpn_steel_axe.webp',
+  './sprites/wpn_fire_arrow.webp',
+  './sprites/wpn_frost_spear.webp',
+  './sprites/guard_sheet.webp',
+  './sprites/militia_sheet.webp',
+  './sprites/icon_sick.webp',
   './sprites/animal_deer.webp',
   './sprites/animal_boar.webp',
   './sprites/pet_fox.webp',

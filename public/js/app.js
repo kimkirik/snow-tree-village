@@ -1,5 +1,5 @@
 // 설원의 세계수 — 메인 컨트롤러 (퀘스트 대화창 · 도움말 · 일시정지 · 등짐 유지 · 눈보라 결과)
-import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, TREE_UNLOCKS, ZONES, CAMP_INFO, MARKET_EXCHANGES, WEAPONS, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, zoneCost, upgCost, bagCapForLevel, BAG_MAX_CAP, formatDuration, calcPower, villageTrades, getDailySpecials, isTestVillage, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
+import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, TREE_UNLOCKS, ZONES, OUTER_ZONES, outerZoneCost, SPECIAL_CROPS, CRAFT_WEAPONS, WORKER_FOODS, WORKER_FOOD_LABELS, makeWorker, boostWoodCost, generateLiveQuest, CAMP_INFO, MARKET_EXCHANGES, WEAPONS, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, zoneCost, upgCost, bagCapForLevel, BAG_MAX_CAP, formatDuration, calcPower, villageTrades, getDailySpecials, isTestVillage, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
 import { SnowWorld } from './world.js';
 import { sfx, setMuted, unlock, startWind, stopWind, startBgm, pauseBgm, setBgmTension } from './audio.js';
 import { icon } from './icons.js';
@@ -72,7 +72,15 @@ function newState(nickname, villageName) {
     tutChopStart: 0,
     seenCamps: {},
     buildingTasks: {},
-    stats: { treesChopped: 0, hunted: 0, harvested: 0, seaCaught: 0, trades: 0, goldEarned: 0, blizzards: 0, heartsSent: 0, heartsReceived: 0, comments: 0, bestRank: 0 },
+    liveQuest: generateLiveQuest(0, 1),
+    workers: [makeWorker(0), makeWorker(1)],
+    autoFeed: false,
+    outerFac: { powerplant: 0, weapon_factory: 0, barracks: 0 },
+    power: { current: 0, max: 0, fuel: 'canola', gridOn: true },
+    specialCrops: { canola: 4, potato: 6, strawberry: 0, sweetpotato: 3 },
+    craftedWeapons: {},
+    morale: 80,
+    stats: { treesChopped: 0, hunted: 0, harvested: 0, seaCaught: 0, mined: 0, boosts: 0, trades: 0, goldEarned: 0, blizzards: 0, heartsSent: 0, heartsReceived: 0, comments: 0, bestRank: 0 },
     achievements: {},
     style: { sky: 'aurora', light: 'gold', decor: [] },
     unlockedCosmetics: { sky: ['aurora'], light: ['gold'], decor: [] },
@@ -109,7 +117,15 @@ function loadState() {
       s.tutDone = (s.tree > 1 || (s.stats.treesChopped || 0) > 0 || (s.stats.goldEarned || 0) > 0);
     }
     s.style = { ...base.style, ...(old.style || {}), decor: Array.isArray(old.style?.decor) ? old.style.decor : [] };
-    s.pet = { name: (old.pet?.name || '리치').slice(0, 8), enabled: old.pet?.enabled !== false };
+    s.pet = { name: (old.pet?.name || '리치').slice(0, 8), enabled: old.pet?.enabled !== false, bag: Array.isArray(old.pet?.bag) ? old.pet.bag : [] };
+    s.liveQuest = old.liveQuest && typeof old.liveQuest === 'object' ? old.liveQuest : generateLiveQuest(0, s.tree || 1);
+    s.workers = Array.isArray(old.workers) && old.workers.length ? old.workers : [makeWorker(0), makeWorker(1)];
+    s.autoFeed = !!old.autoFeed;
+    s.outerFac = { powerplant: 0, weapon_factory: 0, barracks: 0, ...(old.outerFac || {}) };
+    s.power = { current: 0, max: 0, fuel: 'canola', gridOn: true, ...(old.power || {}) };
+    s.specialCrops = { canola: 4, potato: 6, strawberry: 0, sweetpotato: 3, ...(old.specialCrops || {}) };
+    s.craftedWeapons = (old.craftedWeapons && typeof old.craftedWeapons === 'object') ? old.craftedWeapons : {};
+    s.morale = typeof old.morale === 'number' ? old.morale : 80;
     s.warmthGiven = (old.warmthGiven && typeof old.warmthGiven === 'object') ? old.warmthGiven : {};
     s.unlockedCosmetics = {
       sky: [...new Set(['aurora', ...(old.unlockedCosmetics?.sky || [])])],
@@ -324,10 +340,19 @@ function renderHUD() {
     ['gold', fmt(S.res.gold)],
     ['essence', fmt(S.res.essence)],
   ];
+  const powerMax = (S.outerFac?.powerplant || 0) * 35;
+  const powerNow = Math.round(S.power?.current || 0);
+  const pChip = powerMax > 0 ? `<span class="rchip" data-res="power">⚡${powerNow}/${powerMax}</span>` : '';
   $('#hud-res').innerHTML = chips.map(([k, val]) => `<span class="rchip" data-res="${k}"><img class="hud-ic" src="./sprites/item_${k}.webp" alt="${RES[k].name}" />${val}</span>`).join('')
+    + pChip
     + `<span class="rchip ${tCls}" id="hud-ftemp">${icon('temp', 14)}화로 ${fTemp}°C</span>`;
 
   if (world) $('#hud-bag').textContent = `등짐 ${world.player.bag.length}/${world.bagCap(S)}`;
+  const boostBtn = $('#btn-boost');
+  if (boostBtn) {
+    const bCost = boostWoodCost(S.tree);
+    boostBtn.textContent = `장작 투입 +12°C (목재 ${bCost})`;
+  }
   $('#btn-pause').innerHTML = icon(paused ? 'play' : 'pause', 18);
   $('#btn-help').innerHTML = icon('help', 18);
   $('#btn-save').innerHTML = icon('save', 18);
@@ -339,6 +364,62 @@ function renderHUD() {
   b.classList.toggle('hidden', !S.unreadComments);
   b.textContent = S.unreadComments > 9 ? '9+' : S.unreadComments || '';
   renderQuestUI();
+  renderLiveQuest();
+}
+
+let liveQuestAdvanceTimer = null;
+function liveQuestProgressValue(q) {
+  if (!q || !S) return 0;
+  if (q.kind === 'fac') return S.fac?.[q.key] || 0;
+  if (q.kind === 'stat') return S.stats?.[q.key] || 0;
+  if (q.kind === 'stat_delta') {
+    if (q.base === null || q.base === undefined) q.base = S.stats?.[q.key] || 0;
+    return Math.max(0, (S.stats?.[q.key] || 0) - q.base);
+  }
+  return 0;
+}
+function renderLiveQuest() {
+  const el = $('#live-quest');
+  if (!el || !S || visitData) { el?.classList.add('hidden'); return; }
+  if (!S.liveQuest) S.liveQuest = generateLiveQuest(0, S.tree);
+  const q = S.liveQuest;
+  const cur = Math.min(q.goal, liveQuestProgressValue(q));
+  el.classList.remove('hidden');
+  el.classList.toggle('done', !!q.done);
+  el.innerHTML = q.done
+    ? `<span>✨ ${esc(q.title)}</span> <span class="lq-rw">완료! +${q.reward}G</span>`
+    : `<span>📜 ${esc(q.title)}</span> <span class="lq-prog">${cur}/${q.goal}</span> <span class="lq-rw">+${q.reward}G</span>`;
+  el.onclick = () => {
+    if (q.hint === 'pine') world?.highlightNearestPine?.(5);
+    else if (q.hint === 'boost') $('#btn-boost')?.focus();
+    else if (CAMP_INFO[q.hint]) openCampInfo(q.hint);
+  };
+}
+function checkLiveQuest() {
+  if (!S || visitData) return;
+  if (!S.liveQuest) S.liveQuest = generateLiveQuest(0, S.tree);
+  const q = S.liveQuest;
+  if (q.done) return;
+  const cur = liveQuestProgressValue(q);
+  if (cur >= q.goal) {
+    q.done = true;
+    S.res.gold = (S.res.gold || 0) + q.reward;
+    S.stats.goldEarned = (S.stats.goldEarned || 0) + q.reward;
+    sfx.questDone?.();
+    sfx.coin?.();
+    if (world) world.spawnParticles(world.player.x, world.player.y - 36, '#ffd84d', 18, 120, 'spark');
+    toast(`✨ 퀘스트 완료! +${q.reward}G`, 'good');
+    renderHUD();
+    saveState();
+    clearTimeout(liveQuestAdvanceTimer);
+    liveQuestAdvanceTimer = setTimeout(() => {
+      if (!S) return;
+      const nextSeq = (q.seq || 0) + 1;
+      S.liveQuest = generateLiveQuest(nextSeq, S.tree);
+      saveState();
+      renderLiveQuest();
+    }, 1000);
+  }
 }
 
 function flashRes(key, delta, reason = '') {
@@ -617,6 +698,65 @@ function renderSheet() {
       <div class="grow"><b>무기: ${curW.name}</b> <span class="pill warm">${wLv + 1}/${WEAPONS.length}단계</span><div class="small muted">${nextW ? `${curW.name} → <b>${nextW.name}</b> (${nextW.desc})` : `${curW.desc} · 최고 무기 달성!`}</div></div>
       <button class="btn primary sm" data-wep-upg="1" ${!nextW || Math.floor(S.res.gold || 0) < nextW.cost ? 'disabled' : ''}>${nextW ? `${nextW.cost.toLocaleString('ko-KR')}G` : 'MAX'}</button>
     </div></div>`;
+    // 일꾼 하루 3끼 · 선호 음식 · 질병 관리 섹션
+    const wList = Array.isArray(S.workers) ? S.workers : [];
+    const hasKitchen = (S.fac.kitchen || 0) > 0;
+    const workerSection = `
+      <div class="row-sp" style="margin-top:8px">
+        <b style="font-size:15px;color:#ffe6a8">일꾼 식사 · 건강 관리 (사기 ${Math.round(S.morale ?? 80)}%)</b>
+        ${hasKitchen ? `<button class="btn sm ${S.autoFeed ? 'primary' : ''}" data-act="toggle-autofeed">자동 배식: ${S.autoFeed ? 'ON' : 'OFF'}</button>` : '<span class="small muted">식량창고 건설 시 자동 배식</span>'}
+      </div>
+      ${wList.map((wk, idx) => {
+        const favLabel = WORKER_FOOD_LABELS[wk.favFood] || wk.favFood;
+        const haveFav = Math.floor(S.res[wk.favFood] || 0);
+        const stBadge = wk.sick ? '<span class="pill" style="background:rgba(255,90,90,0.28);color:#ff9e9e">🤒 아픔 (작업 중지)</span>'
+          : `<span class="pill ${wk.mealsToday >= 3 ? 'warm' : ''}">식사 ${wk.mealsToday}/3 · ${Math.round(wk.fullness || 80)}%</span>`;
+        return `<div class="card"><div class="row-sp">
+          <div class="grow"><b>${esc(wk.name)}</b> ${stBadge}${wk.armed ? ' <span class="pill warm">⚔️ 민병대</span>' : ''}
+            <div class="small muted">선호 음식: <b>${favLabel}</b> (보유 ${haveFav}) · 선호 식사 시 속도 +20%</div>
+          </div>
+          <div style="display:flex;gap:4px">
+            <button class="btn primary sm" data-feed="${idx}">배식</button>
+            ${(S.outerFac?.barracks || 0) > 0 ? `<button class="btn sm" data-arm="${idx}" ${wk.sick ? 'disabled' : ''}>${wk.armed ? '해제' : '무장'}</button>` : ''}
+          </div>
+        </div></div>`;
+      }).join('')}`;
+
+    // 영토 확장 외곽 특수 시설 (발전소 · 무기공장 · 병영)
+    const outerUnlocked = (S.territoryTier || 0) >= 1;
+    const outerSection = outerUnlocked ? `
+      <h3 style="margin:8px 0 0;font-size:15px;color:#8ce6ff">외곽 특수 시설 (영토 확장 해금!)</h3>
+      ${OUTER_ZONES.map((oz) => {
+        const lv = S.outerFac?.[oz.id] || 0;
+        const cost = outerZoneCost(oz.id, lv);
+        const costStr = Object.entries(cost).map(([k, v]) => `${RES[k]?.name || k} ${v}`).join(' · ');
+        const can = Object.entries(cost).every(([k, v]) => Math.floor(S.res[k] || 0) >= v);
+        return `<div class="card"><div class="row-sp">
+          <div class="grow"><b>${oz.name}</b> <span class="pill">Lv.${lv}</span><div class="small muted">${oz.desc}<br/>비용: ${costStr}</div></div>
+          <button class="btn primary sm" data-outer="${oz.id}" ${can ? '' : 'disabled'}>${lv > 0 ? '강화' : '건설'}</button>
+        </div></div>`;
+      }).join('')}
+      ${(S.outerFac?.powerplant || 0) > 0 ? `<div class="card"><div class="row-sp">
+        <div class="grow"><b>⚡ 전력 배분 (발전소)</b><div class="small muted">우선순위: 1. 화로 난방 → 2. 무기공장 → 3. 전기 온실 · 현재 ${Math.round(S.power?.current || 0)}/${(S.outerFac?.powerplant || 0) * 35}</div>
+          <div class="small muted">특수 작물: 유채꽃 ${Math.floor(S.specialCrops?.canola || 0)} · 감자 ${Math.floor(S.specialCrops?.potato || 0)} · 고구마 ${Math.floor(S.specialCrops?.sweetpotato || 0)} · 설원 딸기 ${Math.floor(S.specialCrops?.strawberry || 0)}</div>
+        </div>
+        <button class="btn primary sm" data-act="charge-power">연료 투입</button>
+      </div></div>` : ''}
+      ${(S.outerFac?.weapon_factory || 0) > 0 ? `
+      <b style="color:#ffbe8a;font-size:14px">무기공장 제작 · 수리</b>
+      ${CRAFT_WEAPONS.map((cw) => {
+        const own = S.craftedWeapons?.[cw.id] || { qty: 0, dur: cw.maxDur };
+        const can = Math.floor(S.res.wood || 0) >= cw.cost.wood && Math.floor(S.res.ore || 0) >= cw.cost.ore && (S.power?.current || 0) >= cw.cost.power;
+        return `<div class="card"><div class="row-sp">
+          <div class="grow"><b>${cw.name}</b> <span class="pill">보유 ${own.qty} · 내구 ${own.dur}/${cw.maxDur}</span><div class="small muted">${cw.desc} · 나무 ${cw.cost.wood} · 광석 ${cw.cost.ore} · ⚡${cw.cost.power}</div></div>
+          <div style="display:flex;gap:4px">
+            <button class="btn primary sm" data-craft="${cw.id}" ${can ? '' : 'disabled'}>제작</button>
+            ${own.qty > 0 && own.dur < cw.maxDur ? `<button class="btn sm" data-repair="${cw.id}">수리</button>` : ''}
+          </div>
+        </div></div>`;
+      }).join('')}` : ''}
+    ` : `<div class="card" style="opacity:0.78"><div class="small muted">🗺️ 세계수 Lv.20 달성 후 <b>영토 확장</b>을 완료하면 외곽 <b>발전소 · 무기공장 · 병영</b>을 건설할 수 있어요!</div></div>`;
+
     body.innerHTML = `
       <div class="row-sp"><span class="muted small">골드 획득: 교역소 판매 · 퀘스트</span><span class="pill warm">${icon('gold', 13)} ${Math.floor(S.res.gold).toLocaleString('ko-KR')}G</span></div>
       ${wepCard}
@@ -637,6 +777,8 @@ function renderSheet() {
           <button class="btn primary sm" data-upg="${u.id}" ${max || S.res.gold < cost ? 'disabled' : ''}>${max ? 'MAX' : `${cost.toLocaleString('ko-KR')}G`}</button>
         </div></div>`;
       }).join('')}
+      ${workerSection}
+      ${outerSection}
       <h3 style="margin:6px 0 0;font-size:15px;color:#ffe6a8">업적 & 칭호 (${Object.keys(S.achievements).length}/${ACHIEVEMENTS.length})</h3>
       ${ACHIEVEMENTS.map((a) => {
         const done = !!S.achievements[a.id];
@@ -1005,13 +1147,12 @@ function loop(now) {
         const maxFT = Math.round(rt.maxFurnaceTemp || S.furnaceTemp), endFT = Math.round(S.furnaceTemp);
         if (ok) {
           const ess = 8 + S.tree * 4;
-          const gold = Math.max(120, Math.round(S.tree * 150 + (S.res.gold || 0) * 0.08));
+          const gold = 40 + S.tree * 25;
           S.res.essence += ess; S.res.gold += gold; S.titlePoints += 15; S.stats.blizzards++;
           const newly = checkAch();
           const bzAch = newly.some((a) => a.id === 'first_blizzard');
           sfx.blizzardSurvive();
           world?.startStarBonus?.();
-          if (activeSheet) closeSheet();
           modal('눈보라 생존 성공!', `
             <p>장작으로 화로를 따뜻하게 유지해 눈보라를 버텨냈어요! (손실 0)</p>
             <p class="small muted">안전 유지: ${safeS}초 / ${totS}초 · 최고 화로 ${maxFT}°C · 종료 화로 ${endFT}°C</p>
@@ -1043,6 +1184,7 @@ function loop(now) {
     world.update(dt, tnow, rt);
     world.draw(now / 1000, dt, rt);
     checkQuestProgress();
+    checkLiveQuest();
 
     hudAcc += dt; saveAcc += dt;
     if (hudAcc >= 0.25) { hudAcc = 0; renderHUD(); }
@@ -1062,19 +1204,22 @@ function bind() {
   $('#btn-mute').onclick = () => { S.muted = !S.muted; setMuted(S.muted); saveState(); renderHUD(); };
   $('#btn-save').onclick = () => doSync(true);
   $('#btn-boost').onclick = () => {
-    if (S.res.wood < 1) {
+    const cost = boostWoodCost(S.tree);
+    if (S.res.wood < cost) {
       sfx.error();
       world.highlightNearestPine(5);
-      return toast('목재가 부족해요! 화살표가 가리키는 소나무를 채집해 보세요.', 'bad');
+      return toast(`목재가 부족해요! (필요: ${cost}개) 화살표가 가리키는 소나무를 채집해 보세요.`, 'bad');
     }
-    S.res.wood -= 1;
+    S.res.wood -= cost;
     S.furnaceTemp = Math.min(45, (S.furnaceTemp ?? 14) + 12);
+    S.stats.boosts = (S.stats.boosts || 0) + 1;
     rt.boostUntil = Math.max(rt.boostUntil, Date.now()) + 12000;
     rt.boostedOnce = true;
     sfx.fire();
-    flashRes('wood', -1, '장작 투입');
-    toast(`화로에 장작을 넣었어요! 화로 온도 +12°C → ${Math.round(S.furnaceTemp)}°C`, 'good');
+    flashRes('wood', -cost, '장작 투입');
+    toast(`화로에 장작 ${cost}개를 넣었어요! 화로 온도 +12°C → ${Math.round(S.furnaceTemp)}°C`, 'good');
     checkQuestProgress();
+    checkLiveQuest();
     saveState(); renderHUD();
   };
   $('#quest-dialog').onclick = (e) => {
@@ -1135,8 +1280,87 @@ function bind() {
       const id = b.dataset.upg, lv = S.upg[id] || 0, cost = upgCost(id, lv);
       if (S.res.gold < cost) return toast('골드가 부족해요!', 'bad');
       S.res.gold -= cost; S.upg[id] = lv + 1;
+      if (id === 'workers') {
+        if (!Array.isArray(S.workers)) S.workers = [];
+        S.workers.push(makeWorker(S.workers.length));
+      }
       sfx.upgrade(); toast('강화 완료!', 'good');
       checkQuestProgress(); saveState(); markDirty(); renderHUD(); renderSheet(); return;
+    }
+    if (b.dataset.feed !== undefined) {
+      const idx = +b.dataset.feed;
+      const wk = S.workers?.[idx];
+      if (!wk) return;
+      const foodOrder = [wk.favFood, ...WORKER_FOODS.filter((f) => f !== wk.favFood)];
+      const chosen = foodOrder.find((f) => Math.floor(S.res[f] || 0) >= 1);
+      if (!chosen) return toast('배식할 식량(고기·작물·생선·조개)이 부족해요!', 'bad');
+      S.res[chosen] -= 1;
+      const isFav = chosen === wk.favFood;
+      wk.mealsToday = Math.min(3, (wk.mealsToday || 0) + 1);
+      wk.fullness = Math.min(100, (wk.fullness || 50) + (isFav ? 45 : 30));
+      if (wk.sick && wk.fullness >= 60) {
+        wk.sick = false;
+        wk.sickSec = 0;
+        toast(`${wk.name}이(가) ${WORKER_FOOD_LABELS[chosen]}을(를) 먹고 건강을 회복했어요!`, 'good');
+      } else {
+        toast(`${wk.name} 배식 완료! (${WORKER_FOOD_LABELS[chosen]}${isFav ? ' · 선호 음식! 속도 +20%' : ''})`, 'good');
+      }
+      S.morale = Math.min(100, (S.morale ?? 80) + (isFav ? 4 : 2));
+      sfx.coin(); saveState(); renderHUD(); renderSheet(); return;
+    }
+    if (b.dataset.arm !== undefined) {
+      const idx = +b.dataset.arm;
+      const wk = S.workers?.[idx];
+      if (!wk || wk.sick) return toast('아픈 일꾼은 무장할 수 없어요!', 'bad');
+      wk.armed = !wk.armed;
+      sfx.click();
+      toast(`${wk.name}: ${wk.armed ? '민병대 무장 완료! ⚔️' : '무장 해제'}`, 'good');
+      saveState(); renderSheet(); return;
+    }
+    if (b.dataset.outer) {
+      const oz = OUTER_ZONES.find((x) => x.id === b.dataset.outer);
+      if (!oz) return;
+      if (!S.outerFac) S.outerFac = { powerplant: 0, weapon_factory: 0, barracks: 0 };
+      const lv = S.outerFac[oz.id] || 0;
+      const cost = outerZoneCost(oz.id, lv);
+      for (const [k, v] of Object.entries(cost)) {
+        if (Math.floor(S.res[k] || 0) < v) return toast(`${RES[k]?.name || k}이(가) 부족해요!`, 'bad');
+      }
+      for (const [k, v] of Object.entries(cost)) S.res[k] -= v;
+      S.outerFac[oz.id] = lv + 1;
+      if (oz.id === 'powerplant') {
+        const pMax = S.outerFac.powerplant * 35;
+        S.power = { ...(S.power || {}), max: pMax, current: Math.min(pMax, (S.power?.current || 0) + 20) };
+      }
+      sfx.upgrade();
+      toast(`${oz.name} Lv.${S.outerFac[oz.id]} ${lv > 0 ? '강화' : '건설'} 완료!`, 'good');
+      saveState(); markDirty(); renderHUD(); renderSheet(); return;
+    }
+    if (b.dataset.craft) {
+      const cw = CRAFT_WEAPONS.find((x) => x.id === b.dataset.craft);
+      if (!cw) return;
+      if (Math.floor(S.res.wood || 0) < cw.cost.wood || Math.floor(S.res.ore || 0) < cw.cost.ore || (S.power?.current || 0) < cw.cost.power) {
+        return toast('재료 또는 전기가 부족해요!', 'bad');
+      }
+      S.res.wood -= cw.cost.wood;
+      S.res.ore -= cw.cost.ore;
+      S.power.current -= cw.cost.power;
+      if (!S.craftedWeapons) S.craftedWeapons = {};
+      const prev = S.craftedWeapons[cw.id] || { qty: 0, dur: cw.maxDur };
+      S.craftedWeapons[cw.id] = { qty: prev.qty + 1, dur: cw.maxDur };
+      sfx.upgrade();
+      toast(`「${cw.name}」 제작 완료! (내구도 ${cw.maxDur})`, 'good');
+      saveState(); renderHUD(); renderSheet(); return;
+    }
+    if (b.dataset.repair) {
+      const cw = CRAFT_WEAPONS.find((x) => x.id === b.dataset.repair);
+      if (!cw || !S.craftedWeapons?.[cw.id]) return;
+      if (Math.floor(S.res.ore || 0) < 2) return toast('수리에 광석 2개가 필요해요!', 'bad');
+      S.res.ore -= 2;
+      S.craftedWeapons[cw.id].dur = cw.maxDur;
+      sfx.coin();
+      toast(`「${cw.name}」 수리 완료!`, 'good');
+      saveState(); renderHUD(); renderSheet(); return;
     }
     if (b.dataset.cosCat) {
       const cat = b.dataset.cosCat, id = b.dataset.cosId;
@@ -1196,6 +1420,33 @@ function bind() {
       return;
     }
     const act = b.dataset.act;
+    if (act === 'toggle-autofeed') {
+      S.autoFeed = !S.autoFeed;
+      saveState();
+      toast(`자동 배식 ${S.autoFeed ? 'ON' : 'OFF'}`, 'good');
+      renderSheet(); return;
+    }
+    if (act === 'charge-power') {
+      const pMax = (S.outerFac?.powerplant || 0) * 35;
+      if (pMax <= 0) return;
+      if (!S.specialCrops) S.specialCrops = { canola: 0, potato: 0, strawberry: 0, sweetpotato: 0 };
+      if ((S.specialCrops.canola || 0) >= 1) {
+        S.specialCrops.canola -= 1;
+        S.power.current = Math.min(pMax, (S.power.current || 0) + 18);
+        toast('유채꽃 바이오 연료 투입! ⚡ +18', 'good');
+      } else if ((S.specialCrops.potato || 0) >= 1) {
+        S.specialCrops.potato -= 1;
+        S.power.current = Math.min(pMax, (S.power.current || 0) + 10);
+        toast('감자 비상 배터리 투입! ⚡ +10', 'good');
+      } else if (Math.floor(S.res.wood || 0) >= 5) {
+        S.res.wood -= 5;
+        S.power.current = Math.min(pMax, (S.power.current || 0) + 12);
+        toast('목재 비상 발전! ⚡ +12', 'good');
+      } else {
+        return toast('연료(유채꽃·감자·목재 5)가 부족해요!', 'bad');
+      }
+      sfx.fire(); saveState(); renderHUD(); renderSheet(); return;
+    }
     if (act === 'save-pet-name') {
       const pn = ($('#pet-name-in')?.value || '').trim().slice(0, 8) || '리치';
       if (hasBadWord(pn)) return toast('사용할 수 없는 이름이에요.', 'bad');

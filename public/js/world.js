@@ -1,5 +1,5 @@
 // 설원의 세계수 v2.2 — 반실사 3D 카툰 스프라이트 + 2.5D 물리 모션 + 라벨 충돌 회피 엔진
-import { ZONES, TREE_NAMES, CAMP_INFO, TREE_BUILD_SEC, WEAPONS, RAID_INTERVAL_MS, RAID_PHASES, treeCost, zoneCost, bagCapForLevel } from './data.js';
+import { ZONES, OUTER_ZONES, outerZoneCost, TREE_NAMES, CAMP_INFO, TREE_BUILD_SEC, WEAPONS, RAID_INTERVAL_MS, RAID_PHASES, treeCost, zoneCost, bagCapForLevel } from './data.js';
 import { sfx } from './audio.js';
 import { bakeSnowTile, bakePineSprites, bakeOreSprite, bakeGlowSprite, defringeImage } from './sprites.js';
 
@@ -11,15 +11,18 @@ const SPRITE_NAMES = [
   'snow_tile', 'sea_tile',
   'hero_sheet', 'hero_combat_sheet', 'hero_idle', 'hero_walk', 'hero_attack',
   'pine', 'worldtree',
-  'bld_furnace', 'bld_market',
   'bld_furnace', 'bld_market', 'bld_lumber', 'bld_kitchen', 'bld_housing', 'bld_mine',
+  'bld_powerplant', 'bld_weapon_factory', 'bld_barracks',
   'animal_deer_sheet', 'animal_boar_sheet', 'pet_fox_sheet', 'pet_bear_sheet', 'pet_poodle_sheet',
   'animal_deer', 'animal_boar', 'pet_fox', 'pet_bear',
   'item_wood', 'item_meat', 'item_crop', 'item_fish', 'item_shell', 'item_gold', 'item_ore', 'item_essence',
   'ore_node', 'rock_snow', 'stump', 'greenhouse',
   'crop_sprout', 'crop_mid', 'crop_ripe',
+  'crop_canola', 'crop_potato', 'crop_strawberry', 'crop_sweetpotato',
+  'wpn_wood_spear', 'wpn_steel_axe', 'wpn_fire_arrow', 'wpn_frost_spear',
   'ice_fishing', 'shell_clam_sheet', 'shell_crab_sheet', 'sea_fish_sheet', 'shell_clam', 'shell_crab',
-  'worker_sheet', 'worker', 'snowman', 'lantern', 'ice_statue',
+  'worker_sheet', 'worker', 'guard_sheet', 'militia_sheet', 'icon_sick',
+  'snowman', 'lantern', 'ice_statue',
 ];
 
 const LIGHT_PAL = {
@@ -33,7 +36,6 @@ const CORE_SPRITES = [
   'snow_tile', 'sea_tile',
   'hero_sheet', 'hero_combat_sheet', 'hero_idle', 'hero_walk', 'hero_attack',
   'pine', 'worldtree',
-  'bld_furnace', 'bld_market',
   'bld_furnace', 'bld_market',
   'animal_deer_sheet', 'animal_deer', 'pet_poodle_sheet',
   'item_wood', 'item_meat', 'item_crop', 'item_fish', 'item_shell', 'item_gold', 'item_ore', 'item_essence',
@@ -1019,6 +1021,17 @@ export class SnowWorld {
         const dz = ZONES.find((z) => z.id === route.id);
         if (!dz) continue;
         if (Math.hypot(p.x - dz.x, p.y - (dz.y + 22)) < 68) {
+          const hasPItem = p.bag.some((t) => route.types.includes(t));
+          const hasDItem = (this.dog?.bag || []).some((t) => route.types.includes(t));
+          if (!hasPItem && !hasDItem) continue;
+          if ((S.fac[route.id] || 0) <= 0) {
+            const nowMs = performance.now();
+            if (nowMs - (this._unbuiltDropToastAt || 0) > 4000) {
+              this._unbuiltDropToastAt = nowMs;
+              this.hooks.onToast?.(`먼저 ${dz.name}을(를) 건설해야 보관할 수 있어요!`, 'bad');
+            }
+            continue;
+          }
           const idx = p.bag.findIndex((t) => route.types.includes(t));
           if (idx >= 0) {
             const item = p.bag.splice(idx, 1)[0];
@@ -1122,7 +1135,7 @@ export class SnowWorld {
           S.tree = task.targetLv;
           S.treeProg = {};
           this.treePulse = 1.0;
-          const bonusGold = Math.max(100, Math.round(S.tree * 140 + (S.res.gold || 0) * 0.06));
+          const bonusGold = 50 + S.tree * 30;
           const bonusEss = 6 + S.tree * 3;
           S.res.gold += bonusGold;
           S.res.essence += bonusEss;
@@ -1424,6 +1437,31 @@ export class SnowWorld {
       if (!inView(zn.x, zn.y, 80)) continue;
       const lv = (view.fac && view.fac[zn.id]) || 0;
       drawList.push({ y: zn.y, fn: () => this.drawZoneBuilding(ctx, zn, lv, t, atm) });
+    }
+    if ((view.territoryTier || 0) >= 1) {
+      for (const oz of OUTER_ZONES) {
+        if (!inView(oz.x, oz.y, 110)) continue;
+        const lv = (view.outerFac && view.outerFac[oz.id]) || 0;
+        drawList.push({ y: oz.y, fn: () => this.drawZoneBuilding(ctx, oz, lv, t, atm) });
+      }
+      if ((view.outerFac?.barracks || 0) > 0 && !visit && !demo) {
+        const gAng = t * 0.55;
+        const gx = 560 + Math.cos(gAng) * 78;
+        const gy = 150 + Math.sin(gAng) * 44;
+        const gDir = -Math.sin(gAng) >= 0 ? 1 : -1;
+        drawList.push({ y: gy, fn: () => {
+          const gsp = this.getSprite('guard_sheet');
+          this.drawShadow(ctx, gx, gy + 2, 13, 5.5, atm);
+          ctx.save(); ctx.translate(gx, gy - Math.abs(Math.sin(t * 7)) * 2.5); ctx.scale(gDir, 1);
+          if (gsp) {
+            const gh = 54, gw = gh * ((gsp.naturalWidth || gsp.width) / Math.max(1, (gsp.naturalHeight || gsp.height)));
+            ctx.drawImage(gsp, -gw / 2, -gh + 4, gw, gh);
+          } else {
+            ctx.fillStyle = '#3b5998'; roundRect(ctx, -8, -22, 16, 20, 5); ctx.fill();
+          }
+          ctx.restore();
+        }});
+      }
     }
     for (const rk of this.rocks) if (inView(rk.x, rk.y)) drawList.push({ y: rk.y, fn: () => this.drawRock(ctx, rk, atm) });
     for (const tr of this.trees) {
@@ -1883,12 +1921,15 @@ export class SnowWorld {
   drawZoneBuilding(ctx, z, lv, t, atm) {
     this.drawShadow(ctx, z.x, z.y + 4, z.id === 'furnace' ? 64 : 56, 22, atm);
     if (lv <= 0) {
-      ctx.save(); ctx.translate(z.x, z.y);
-      ctx.fillStyle = '#6c4428'; ctx.fillRect(-3, -24, 6, 24);
-      ctx.fillStyle = '#c48f5a'; roundRect(ctx, -28, -38, 56, 18, 5); ctx.fill();
-      ctx.fillStyle = '#2d180a'; ctx.font = '800 9px system-ui,sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(z.name, 0, -26);
-      ctx.restore();
+      if (OUTER_ZONES.some((o) => o.id === z.id)) {
+        ctx.save(); ctx.translate(z.x, z.y);
+        ctx.strokeStyle = 'rgba(140,230,255,0.65)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.ellipse(0, 0, 42, 22, 0, 0, 6.29); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+        this.queueLabel(z.x, z.y - 24, `${z.name} (미건설)`, '강화 창에서 건설', 2, '#9ce6ff');
+      }
+      // 미건설 상태에서는 중복 갈색 표지판을 숨기고 건설 패드 배지 하나만 깔끔하게 표시
       return;
     }
 
@@ -2162,6 +2203,17 @@ export class SnowWorld {
       }
     }
     ctx.globalAlpha = 1;
+    // 아픈 일꾼 머리 위 icon_sick 표시
+    const wState = this.hooks.getState?.()?.workers?.[w.idx || 0];
+    if (wState?.sick && !isDown) {
+      const sicSp = this.getSprite('icon_sick');
+      if (sicSp) {
+        ctx.drawImage(sicSp, -11, -78, 22, 22);
+      } else {
+        ctx.font = '800 12px system-ui, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillStyle = '#ff6b6b'; ctx.fillText('🤒', 0, -64);
+      }
+    }
     // 침공 중이거나 체력이 줄어든 주민은 항상 체력 바 / 부활 시간 표시
     const hp = w.hp ?? 100, maxHp = w.maxHp ?? 100;
     if (isDown) {
@@ -2556,7 +2608,7 @@ export class SnowWorld {
 
       if (ev.hp <= 0 && !ev.rewarded) {
         ev.rewarded = true;
-        const rewardGold = Math.max(120, Math.round(S.tree * 140 + (S.res.gold || 0) * 0.08));
+        const rewardGold = 50 + S.tree * 30;
         const rewardWood = 6 + S.tree * 2;
         const rewardMeat = 4 + S.tree;
         const rewardEss = 3 + Math.floor(S.tree * 0.8);
@@ -3135,17 +3187,21 @@ export class SnowWorld {
     }
     ctx.restore();
     ctx.save();
+    const nearPad = ZONES.some((z) => Math.hypot(d.x - z.x, d.y - (z.y + (z.id === 'market' ? -44 : 44))) < 56) || Math.hypot(d.x, d.y - 46) < 56;
+    const labelY = nearPad ? d.y - 54 : d.y - 42;
+    ctx.globalAlpha = nearPad ? 0.65 : 1;
     ctx.font = '700 9.5px system-ui, sans-serif'; ctx.textAlign = 'center';
     const petName = (S?.pet?.name || '리치').slice(0, 8);
     const bagLen = d.bag?.length || 0;
     const label = bagLen > 0 ? `${petName} (${bagLen}/${d.cap || 6})` : petName;
     ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(10,16,38,0.88)';
-    ctx.strokeText(label, d.x, d.y - 42); ctx.fillStyle = bagLen > 0 ? '#ffe599' : '#f2d8bf'; ctx.fillText(label, d.x, d.y - 42);
+    ctx.strokeText(label, d.x, labelY); ctx.fillStyle = bagLen > 0 ? '#ffe599' : '#f2d8bf'; ctx.fillText(label, d.x, labelY);
+    ctx.globalAlpha = 1;
     if (d.msg && performance.now() < d.msgUntil) {
       const mw = Math.max(66, d.msg.length * 9.5);
       ctx.fillStyle = 'rgba(255,255,255,0.95)';
-      roundRect(ctx, d.x - mw / 2, d.y - 68, mw, 20, 10); ctx.fill();
-      ctx.fillStyle = '#142038'; ctx.fillText(d.msg, d.x, d.y - 55);
+      roundRect(ctx, d.x - mw / 2, labelY - 26, mw, 20, 10); ctx.fill();
+      ctx.fillStyle = '#142038'; ctx.fillText(d.msg, d.x, labelY - 13);
     }
     ctx.restore();
     void t;
