@@ -1,7 +1,7 @@
 // 설원의 세계수 — 메인 컨트롤러 (퀘스트 대화창 · 도움말 · 일시정지 · 등짐 유지 · 눈보라 결과)
 import { SAVE_KEY, OFFLINE_CAP_SEC, RES, TREE_NAMES, ZONES, UPGRADES, COSMETICS, ACHIEVEMENTS, NPC_VILLAGES, NPC_COMMENTS, POWER_FORMULA, treeCost, upgCost, bagCapForLevel, BAG_MAX_CAP, calcPower, villageTrades, hasBadWord, esc, fmt, timeAgo, todayKey } from './data.js';
 import { SnowWorld } from './world.js';
-import { sfx, setMuted, unlock, startWind, stopWind, startBgm, pauseBgm } from './audio.js';
+import { sfx, setMuted, unlock, startWind, stopWind, startBgm, pauseBgm, setBgmTension } from './audio.js';
 import { icon } from './icons.js';
 import { api } from './api.js';
 
@@ -64,6 +64,7 @@ function newState(nickname, villageName) {
     zoneProg: {},
     upg: { axe: 0, bag: 0, speed: 0, workers: 0 },
     temp: 4,
+    furnaceTemp: 14,
     sat: 75,
     titlePoints: 15,
     tutStep: 0,
@@ -249,7 +250,8 @@ function renderHUD() {
     ? `${icon('home', 14)} ${esc(v.villageName)}`
     : `${icon('tree', 14)} ${esc(S.villageName)} · Lv.${S.tree}`;
 
-  const tCls = S.temp >= 0 ? 'warm' : S.temp >= -15 ? 'cold' : 'freeze';
+  const fTemp = Math.round(S.furnaceTemp ?? 14);
+  const tCls = fTemp >= 18 ? 'warm' : fTemp >= 12 ? 'cold' : 'freeze';
   const chips = [
     ['wood', fmt(S.res.wood)],
     ['meat', fmt(S.res.meat)],
@@ -260,7 +262,7 @@ function renderHUD() {
     ['essence', fmt(S.res.essence)],
   ];
   $('#hud-res').innerHTML = chips.map(([k, val]) => `<span class="rchip" data-res="${k}"><img class="hud-ic" src="./sprites/item_${k}.webp" alt="${RES[k].name}" />${val}</span>`).join('')
-    + `<span class="rchip ${tCls}">${icon('temp', 14)}${Math.round(S.temp)}°C</span>`;
+    + `<span class="rchip ${tCls}" id="hud-ftemp">${icon('temp', 14)}화로 ${fTemp}°C</span>`;
 
   if (world) $('#hud-bag').textContent = `등짐 ${world.player.bag.length}/${world.bagCap(S)}`;
   $('#btn-pause').innerHTML = icon(paused ? 'play' : 'pause', 18);
@@ -322,21 +324,26 @@ function renderZonePrompt(zone, nextLv, cost) {
   }
   const isTree = zone.id === 'worldtree';
   const entries = Object.entries(cost || {}).filter(([, v]) => v > 0);
-  const canAfford = entries.every(([k, v]) => Math.floor(S.res[k] || 0) >= v);
+  const tp = zone.treePreview;
+  const canAfford = isTree ? (tp ? tp.addNow > 0 : false) : entries.every(([k, v]) => Math.floor(S.res[k] || 0) >= v);
   const costText = entries.length ? entries.map(([k, v]) => {
     const have = Math.floor(S.res[k] || 0);
     const ok = have >= v;
     return `<span style="color:${ok ? '#9ef5c0' : '#ff9c9c'}">${RES[k]?.name || k} ${have}/${v}</span>`;
   }).join(' · ') : '추가 자원 불필요';
+  const treeGaugeLine = isTree && tp
+    ? `<div class="build-prompt-cost" style="color:#ffe599">세계수 성장 게이지: <b>${tp.curPct}% → ${tp.nextPct}%</b> (+${tp.deltaPct}%) · 바치면 자원이 소모됩니다</div>`
+    : '';
   el.innerHTML = `
     <div class="build-prompt-head">
-      <span>${esc(zone.name)} Lv.${nextLv} ${isTree ? '성장' : '건설'}</span>
-      <span class="small muted">${canAfford ? (isTree ? '성장 가능' : '건설 가능') : '자원 부족'}</span>
+      <span>${esc(zone.name)} Lv.${nextLv} ${isTree ? '성장 바치기 (소모)' : '건설'}</span>
+      <span class="small muted">${canAfford ? (isTree ? '바치기 가능' : '건설 가능') : '자원 부족'}</span>
     </div>
-    <div class="build-prompt-cost">소모 자원: ${costText}</div>
+    ${treeGaugeLine}
+    <div class="build-prompt-cost">필요 자원: ${costText}</div>
     <div class="build-prompt-btns">
       <button class="btn sm" data-bp="cancel">닫기</button>
-      <button class="btn primary sm" data-bp="build" ${canAfford ? '' : 'disabled'}>${isTree ? '성장하기' : '건설하기'}</button>
+      <button class="btn primary sm" data-bp="build" ${canAfford ? '' : 'disabled'}>${isTree ? '바치기 (성장)' : '건설하기'}</button>
     </div>`;
   el.classList.remove('hidden');
   el.querySelector('[data-bp="cancel"]').onclick = () => {
@@ -705,7 +712,12 @@ function loop(now) {
     world.draw(now / 1000, dt, rt);
   }
   if (S && world) {
-    const baseTemp = -18 + S.tree * 3 + (S.fac.furnace || 0) * 4 + (rt.boostUntil > tnow ? 8 : 0) - (rt.blizzard ? 18 : 0);
+    if (typeof S.furnaceTemp !== 'number') S.furnaceTemp = 14;
+    const minFurnace = 4 + (S.fac.furnace || 0) * 3;
+    const coolRate = rt.blizzard ? 0.9 : 0.35;
+    S.furnaceTemp = Math.max(minFurnace, S.furnaceTemp - coolRate * dt);
+
+    const baseTemp = -18 + S.tree * 3 + Math.round((S.furnaceTemp - 10) * 0.5) - (rt.blizzard ? 18 : 0);
     S.temp += (baseTemp - S.temp) * Math.min(1, dt * 2);
     autoAcc += dt;
     if (autoAcc >= 1) {
@@ -719,21 +731,23 @@ function loop(now) {
       S.nextBlizzardAt = tnow + 180000;
     }
     if (!rt.blizzard && !visitData) {
-      if (!rt.warned && tnow >= S.nextBlizzardAt - 25000) { rt.warned = true; sfx.warn(); toast('곧 눈보라가 몰려와요! 장작을 투입해 대비하세요.', 'bad'); }
+      if (!rt.warned && tnow >= S.nextBlizzardAt - 25000) { rt.warned = true; sfx.warn(); toast(`곧 눈보라가 몰려와요! 화로 ${Math.round(S.furnaceTemp)}°C — 장작을 투입해 18°C 이상으로 대비하세요.`, 'bad'); }
       if (tnow >= S.nextBlizzardAt) {
-        rt.blizzard = true; rt.blizzardEnd = tnow + 45000; rt.safeSec = 0; rt.totalSec = 0;
-        startWind(); sfx.warn();
+        rt.blizzard = true; rt.blizzardEnd = tnow + 45000; rt.safeSec = 0; rt.totalSec = 0; rt.coldPenalty = false;
+        setBgmTension(true); startWind(); sfx.warn();
       }
     } else if (rt.blizzard) {
       rt.totalSec += dt;
-      if (S.temp >= -12) rt.safeSec += dt;
+      rt.coldPenalty = S.furnaceTemp < 18;
+      if (!rt.coldPenalty) rt.safeSec += dt;
       if (!visitData) {
         const left = Math.max(0, Math.ceil((rt.blizzardEnd - tnow) / 1000));
         $('#top-banner').className = 'top-banner';
-        $('#top-banner').textContent = `눈보라 진행 중! ${left}초 · 온도 ${Math.round(S.temp)}°C`;
+        $('#top-banner').textContent = `눈보라 ${left}초 · 기온 ${Math.round(S.temp)}°C · 화로 ${Math.round(S.furnaceTemp)}°C${rt.coldPenalty ? ' (위험! 작업속도 -50%)' : ' (안전)'}`;
       }
       if (tnow >= rt.blizzardEnd) {
-        rt.blizzard = false; rt.warned = false; stopWind();
+        rt.blizzard = false; rt.warned = false; rt.coldPenalty = false;
+        setBgmTension(false); stopWind();
         if (!visitData) $('#top-banner').classList.add('hidden');
         S.nextBlizzardAt = tnow + 360000;
         const ok = rt.safeSec / Math.max(1, rt.totalSec) >= 0.55;
@@ -744,19 +758,22 @@ function loop(now) {
           const bzAch = newly.some((a) => a.id === 'first_blizzard');
           sfx.blizzardSurvive();
           modal('눈보라 생존 성공!', `
-            <p>따뜻한 화로와 세계수 덕분에 눈보라를 무사히 버텨냈어요!</p>
+            <p>장작으로 화로(${Math.round(S.furnaceTemp)}°C)를 따뜻하게 유지해 눈보라를 버텨냈어요! (손실 0)</p>
             <p class="gold">획득 보상: 태양 정수 +${ess} · 골드 +${gold}G · 칭호 포인트 +15P</p>
             ${bzAch ? '<p class="ok"><b>업적 해금:</b> 「눈보라 생존자」 칭호를 얻었어요!</p>' : ''}
           `);
           markDirty();
         } else {
           const lostWood = Math.min(Math.floor(S.res.wood), 5);
+          const lostMeat = Math.min(Math.floor(S.res.meat), 3);
           S.res.wood -= lostWood;
+          S.res.meat -= lostMeat;
           sfx.error();
-          if (lostWood > 0) flashRes('wood', -lostWood, '눈보라 손실');
+          if (lostWood > 0) flashRes('wood', -lostWood, '눈보라 한파 손실');
+          if (lostMeat > 0) flashRes('meat', -lostMeat, '눈보라 한파 손실');
           modal('눈보라에 마을이 얼어붙었어요', `
-            <p>온도를 충분히 유지하지 못해 추위에 떨었어요.</p>
-            <p style="color:#ff9494">손실: 목재 -${lostWood} (눈보라 손실 · 화로 강화 또는 장작 투입으로 대비)</p>
+            <p>화로 온도가 18°C 미만(현재 ${Math.round(S.furnaceTemp)}°C)으로 떨어져 한파 피해를 입었어요.</p>
+            <p style="color:#ff9494">손실: 목재 -${lostWood} · 고기 -${lostMeat} (장작 투입으로 화로 18°C 이상 유지 시 손실 없음)</p>
           `);
         }
         saveState();
@@ -791,11 +808,12 @@ function bind() {
       return toast('목재가 부족해요! 화살표가 가리키는 소나무를 채집해 보세요.', 'bad');
     }
     S.res.wood -= 1;
+    S.furnaceTemp = Math.min(45, (S.furnaceTemp ?? 14) + 12);
     rt.boostUntil = Math.max(rt.boostUntil, Date.now()) + 12000;
     rt.boostedOnce = true;
     sfx.fire();
     flashRes('wood', -1, '장작 투입');
-    toast('화로에 장작을 넣었어요! (+8°C · 12초)', 'good');
+    toast(`화로에 장작을 넣었어요! 화로 온도 +12°C → ${Math.round(S.furnaceTemp)}°C`, 'good');
     checkQuestProgress();
     saveState(); renderHUD();
   };

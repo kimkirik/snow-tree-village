@@ -5,6 +5,9 @@ let unlocked = false;
 let windNode = null;
 let bgmTimer = null;
 let bgmStep = 0;
+let bgmAudio = null;
+let bgmFailed = false;
+let bgmTension = false;
 let activeVoices = 0;
 const MAX_VOICES = 8;
 const lastPlayed = {};
@@ -31,17 +34,44 @@ export function setMuted(m) {
   }
 }
 
+export function setBgmTension(isBlizzard) {
+  bgmTension = !!isBlizzard;
+  if (bgmAudio) bgmAudio.volume = bgmTension ? 0.08 : 0.20;
+}
+
 export function startBgm() {
+  if (muted || !unlocked || document.hidden) return;
+  if (!bgmFailed) {
+    if (!bgmAudio) {
+      bgmAudio = new Audio('./audio/bgm.mp3');
+      bgmAudio.loop = true;
+      bgmAudio.preload = 'none';
+      bgmAudio.volume = bgmTension ? 0.08 : 0.20;
+      bgmAudio.onerror = () => { bgmFailed = true; startBgm(); };
+    }
+    if (bgmAudio.paused) {
+      bgmAudio.play().catch(() => {
+        bgmFailed = true;
+        if (!bgmTimer) startSynthBgm();
+      });
+    }
+    return;
+  }
+  startSynthBgm();
+}
+
+function startSynthBgm() {
   if (muted || !unlocked || document.hidden || bgmTimer) return;
   bgmTimer = setInterval(() => {
     if (muted || document.hidden || !unlocked) return;
     const f = BGM_NOTES[bgmStep % BGM_NOTES.length];
     bgmStep++;
-    tone(f, 0.75, { type: 'sine', vol: 0.025, slide: 0 });
+    tone(f, 0.75, { type: 'sine', vol: bgmTension ? 0.015 : 0.025, slide: 0 });
   }, 1150);
 }
 
 export function pauseBgm() {
+  if (bgmAudio && !bgmAudio.paused) bgmAudio.pause();
   if (bgmTimer) {
     clearInterval(bgmTimer);
     bgmTimer = null;
