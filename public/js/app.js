@@ -365,6 +365,22 @@ function renderHUD() {
   b.textContent = S.unreadComments > 9 ? '9+' : S.unreadComments || '';
   renderQuestUI();
   renderLiveQuest();
+  const prEl = $('#prod-rate');
+  if (prEl && S && !visitData) {
+    const wPm = Math.round(((S.fac.lumber || 0) * 0.14 + (S.upg?.workers || 0) * 0.12) * 60);
+    const mPm = Math.round(((S.fac.kitchen || 0) * 0.12 + (S.upg?.workers || 0) * 0.08) * 60);
+    const oPm = Math.round((S.fac.mine || 0) * 0.14 * 60);
+    const parts = [];
+    if (wPm > 0) parts.push(`목재 +${wPm}`);
+    if (mPm > 0) parts.push(`고기 +${mPm}`);
+    if (oPm > 0) parts.push(`광석 +${oPm}`);
+    if (parts.length) {
+      prEl.textContent = `분당 ${parts.join(' · ')}`;
+      prEl.classList.remove('hidden');
+    } else {
+      prEl.classList.add('hidden');
+    }
+  } else prEl?.classList.add('hidden');
 }
 
 let liveQuestAdvanceTimer = null;
@@ -893,6 +909,7 @@ function renderSheet() {
         <label>마을 이름 (2~12자)<input id="set-vname" maxlength="12" value="${esc(S.villageName)}" /></label>
         <label>마을 한줄 소개 (최대 40자)<input id="set-intro" maxlength="40" value="${esc(S.intro)}" /></label>
         <label>대표 칭호<select id="set-title"><option value="">칭호 없음</option>${unlockedTitles.map((a) => `<option value="${esc(a.title)}" ${S.title === a.title ? 'selected' : ''}>${esc(a.title)}</option>`).join('')}</select></label>
+        <div class="row-sp"><span class="small muted">저사양 폰 이펙트 최적화 (눈·빛번짐 줄이기)</span><button class="btn sm ${S.lowFx ? 'primary' : ''}" data-act="toggle-lowfx">${S.lowFx ? '줄이기 ON' : '기본'}</button></div>
         <button class="btn primary wide" data-act="save-settings">설정 저장</button>
       </div>
       <b>동기화 코드 (다른 기기/APK 이어하기)</b>
@@ -1420,6 +1437,12 @@ function bind() {
       return;
     }
     const act = b.dataset.act;
+    if (act === 'toggle-lowfx') {
+      S.lowFx = !S.lowFx;
+      saveState();
+      toast(`이펙트 모드: ${S.lowFx ? '줄이기 (저사양 최적화)' : '기본'}`, 'good');
+      renderSheet(); return;
+    }
     if (act === 'toggle-autofeed') {
       S.autoFeed = !S.autoFeed;
       saveState();
@@ -1574,6 +1597,9 @@ function ensureWorld() {
         b.onclick = () => {
           const en = world?.enemies?.[0];
           if (en && world) {
+            world.fishingPier = null;
+            world.player.actionTarget = null;
+            world.selectedWorker = null;
             world.tapGoal = { type: 'enemy', obj: en, x: en.x, y: en.y, label: en.name };
             world.moveTarget = { x: en.x, y: en.y + 10 };
           }

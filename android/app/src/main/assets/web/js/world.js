@@ -377,18 +377,34 @@ export class SnowWorld {
           if (this.enemies.length > 0) {
             let bestE = null, ed = 68;
             for (const en of this.enemies) {
-              const d = Math.hypot(en.x - wx, en.y - (en.y - 24 - 0) - wy);
               const dm = Math.hypot(en.x - wx, (en.y - 22) - wy);
               if (dm < ed) { ed = dm; bestE = en; }
-              void d;
             }
             if (bestE) {
+              this.fishingPier = null;
+              this.player.actionTarget = null;
+              this.selectedWorker = null;
               this.tapGoal = { type: 'enemy', obj: bestE, x: bestE.x, y: bestE.y, label: bestE.name };
               this.moveTarget = { x: bestE.x, y: bestE.y + 10 };
               this.joy.active = false; this.joy.dx = 0; this.joy.dy = 0;
               return;
             }
           }
+          // 주민 클릭/터치 시 작업 말풍선 표시 (평소에는 숨김!)
+          if (!picked && Array.isArray(this.workers) && this.workers.length > 0) {
+            let hitW = null, wdMin = 36;
+            for (const w of this.workers) {
+              const dw = Math.hypot(w.x - wx, (w.y - 26) - wy);
+              if (dw < wdMin) { wdMin = dw; hitW = w; }
+            }
+            if (hitW) {
+              this.selectedWorker = hitW;
+              this.selectedWorkerUntil = performance.now() + 4500;
+              this.joy.active = false; this.joy.dx = 0; this.joy.dy = 0;
+              return;
+            }
+          }
+          this.selectedWorker = null;
           if (this.rareEvent && Math.hypot(wx - this.rareEvent.x, wy - (this.rareEvent.y - 26)) < 78) {
             this.tapGoal = { type: 'event', obj: this.rareEvent, x: this.rareEvent.x, y: this.rareEvent.y, label: this.rareEvent.name };
             this.moveTarget = { x: this.rareEvent.x, y: this.rareEvent.y + 12 };
@@ -1515,28 +1531,31 @@ export class SnowWorld {
       ctx.restore();
     }
 
-    // 가산 합성 빛 번짐 (스프라이트가 뿌옇게 날아가지 않도록 은은하게 절제)
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const glowBoost = 0.45 + atm.night * 0.45;
-    const tGlow = this.glowSprites[style.light] || this.glowSprites.gold;
-    const tR = (155 + (view.tree || 1) * 14) * (0.95 + 0.05 * Math.sin(t * 2.2));
-    ctx.globalAlpha = 0.16 * glowBoost;
-    ctx.drawImage(tGlow, -tR, -35 - tR, tR * 2, tR * 2);
+    // 가산 합성 빛 번짐 (스프라이트가 뿌옇게 날아가지 않도록 은은하게 절제 · lowFx 시 생략)
+    const lowFx = !!S?.lowFx;
+    if (!lowFx) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const glowBoost = 0.45 + atm.night * 0.45;
+      const tGlow = this.glowSprites[style.light] || this.glowSprites.gold;
+      const tR = (155 + (view.tree || 1) * 14) * (0.95 + 0.05 * Math.sin(t * 2.2));
+      ctx.globalAlpha = 0.16 * glowBoost;
+      ctx.drawImage(tGlow, -tR, -35 - tR, tR * 2, tR * 2);
 
-    if ((view.fac?.furnace || 0) > 0) {
-      const fz = ZONES[0];
-      const fR = (80 + (view.fac.furnace || 1) * 5) * (0.92 + 0.08 * Math.sin(t * 7));
-      ctx.globalAlpha = 0.22 * glowBoost;
-      ctx.drawImage(this.glowSprites.fire, fz.x - fR, fz.y - 24 - fR, fR * 2, fR * 2);
-    }
-    if (decor.includes('lanterns')) {
-      ctx.globalAlpha = 0.18 * glowBoost;
-      for (const [lx, ly] of [[-120, -40], [120, -40], [-120, 140], [120, 140]]) {
-        ctx.drawImage(this.glowSprites.gold, lx - 48, ly - 32 - 48, 96, 96);
+      if ((view.fac?.furnace || 0) > 0) {
+        const fz = ZONES[0];
+        const fR = (80 + (view.fac.furnace || 1) * 5) * (0.92 + 0.08 * Math.sin(t * 7));
+        ctx.globalAlpha = 0.22 * glowBoost;
+        ctx.drawImage(this.glowSprites.fire, fz.x - fR, fz.y - 24 - fR, fR * 2, fR * 2);
       }
+      if (decor.includes('lanterns')) {
+        ctx.globalAlpha = 0.18 * glowBoost;
+        for (const [lx, ly] of [[-120, -40], [120, -40], [-120, 140], [120, 140]]) {
+          ctx.drawImage(this.glowSprites.gold, lx - 48, ly - 32 - 48, 96, 96);
+        }
+      }
+      ctx.restore();
     }
-    ctx.restore();
 
     // 라벨 충돌 회피 및 렌더링 (세계수 > 화로 > 건물 > 패드)
     this.drawResolvedLabels(ctx, ox, oy, demo);
@@ -1560,10 +1579,11 @@ export class SnowWorld {
       ctx.fillRect(0, 0, W, H);
     }
 
-    // 3겹 원근 눈 내림 (객체 풀 재사용 + 알파 0.80 이하)
+    // 3겹 원근 눈 내림 (객체 풀 재사용 + 알파 0.80 이하 · lowFx 시 1겹만 렌더)
     const bz = this.blizzardAlpha;
     const flakeCol = style.sky === 'blossom' && bz < 0.3 ? '#ffe0f0' : '#ffffff';
-    for (let li = 0; li < this.snowLayers.length; li++) {
+    const maxLayers = lowFx ? 1 : this.snowLayers.length;
+    for (let li = 0; li < maxLayers; li++) {
       const layer = this.snowLayers[li], windMult = 0.7 + li * 0.45;
       ctx.fillStyle = flakeCol;
       for (const f of layer) {
@@ -2177,7 +2197,7 @@ export class SnowWorld {
     const sheet = this.getSprite('worker_sheet');
     if (sheet) {
       const cellW = 320, cellH = 384;
-      const h = 54, wd = h * (cellW / cellH);
+      const h = 64, wd = h * (cellW / cellH);
       const fIdx = isDown ? 0 : (w.frameIdx || 0);
       const cachedFrame = this.getSheetFrame(this.workerFrames || (this.workerFrames = {}), 'worker_sheet', cellW, cellH, fIdx, wd, h);
       ctx.save(); ctx.translate(0, -hop); ctx.scale(w.dir, 1);
@@ -2187,7 +2207,7 @@ export class SnowWorld {
     } else {
       const sp = this.getSprite('worker');
       if (sp) {
-        const h = 52, wd = h * (sp.naturalWidth / sp.naturalHeight);
+        const h = 62, wd = h * (sp.naturalWidth / sp.naturalHeight);
         const cached = this.getScaledSprite('worker', wd, h) || sp;
         ctx.save(); ctx.translate(0, -hop); ctx.scale(w.dir, 1);
         ctx.drawImage(cached, -wd / 2, -h + 4, wd, h);
@@ -2220,12 +2240,26 @@ export class SnowWorld {
       ctx.font = '800 10px system-ui, sans-serif'; ctx.textAlign = 'center';
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,16,38,0.92)';
       const txt = `부활 ${Math.ceil(w.downTimer)}s`;
-      ctx.strokeText(txt, 0, -56); ctx.fillStyle = '#ffcb70'; ctx.fillText(txt, 0, -56);
+      ctx.strokeText(txt, 0, -66); ctx.fillStyle = '#ffcb70'; ctx.fillText(txt, 0, -66);
     } else if (this.raidActive || hp < maxHp) {
       const r = Math.max(0, hp / Math.max(1, maxHp));
-      ctx.fillStyle = 'rgba(10,16,38,0.86)'; roundRect(ctx, -20, -60, 40, 6, 3); ctx.fill();
+      ctx.fillStyle = 'rgba(10,16,38,0.86)'; roundRect(ctx, -20, -70, 40, 6, 3); ctx.fill();
       ctx.fillStyle = r > 0.45 ? '#7de89c' : '#ff6b6b';
-      roundRect(ctx, -19, -59, Math.max(0, 38 * r), 4, 2); ctx.fill();
+      roundRect(ctx, -19, -69, Math.max(0, 38 * r), 4, 2); ctx.fill();
+    }
+    // 주민 클릭/터치 시에만 보이는 작업 말풍선
+    if (this.selectedWorker === w && performance.now() < (this.selectedWorkerUntil || 0)) {
+      let msg = '대기 중';
+      if (isDown) msg = '휴식·부활 중';
+      else if (w.state === 'return') msg = `${w.carry === 'meat' ? '고기' : '목재'} 1 나르는 중`;
+      else if (w.state === 'work') msg = w.target?.kind ? '동물 사냥 중' : '소나무 벌목 중';
+      else if (w.state === 'go') msg = w.target?.kind ? '사냥터 이동 중' : '소나무 이동 중';
+      ctx.font = '800 10px system-ui, sans-serif'; ctx.textAlign = 'center';
+      const mw = Math.max(76, ctx.measureText(msg).width + 14);
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      roundRect(ctx, -mw / 2, -96, mw, 20, 10); ctx.fill();
+      ctx.strokeStyle = 'rgba(24,42,88,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#142038'; ctx.fillText(msg, 0, -83);
     }
     ctx.restore();
   }
@@ -2749,8 +2783,8 @@ export class SnowWorld {
     this.raidPhase = (S.raidPhase || 0) + 1;
     S.raidPhase = this.raidPhase;
     const spec = RAID_PHASES[(this.raidPhase - 1) % RAID_PHASES.length];
-    const scale = 1 + Math.floor((this.raidPhase - 1) / 3) * 0.35;
-    const extra = Math.min(2, Math.floor((this.raidPhase - 1) / 3));
+    const scale = Math.min(2.1, 1 + Math.floor((this.raidPhase - 1) / 3) * 0.22);
+    const extra = Math.min(2, Math.floor((this.raidPhase - 1) / 4));
     this.enemies = [];
     this.projectiles = [];
     this.raidActive = true;

@@ -94,6 +94,13 @@ input, textarea, select, code { user-select: text; font-family: inherit; }
 .live-quest .lq-prog { color: #8ce6ff; font-weight: 800; }
 .live-quest .lq-rw { color: var(--gold); font-weight: 800; }
 .live-quest.done { border-color: var(--gold); background: rgba(42, 68, 34, 0.92); }
+.prod-rate {
+  align-self: flex-start;
+  padding: 2px 9px; border-radius: 999px;
+  background: rgba(12, 20, 46, 0.68); border: 1px solid rgba(185, 212, 255, 0.22);
+  color: #b8dcff; font-size: 11px; font-weight: 700;
+  pointer-events: none;
+}
 
 /* 상단 배너 (눈보라 / 방문) — 중앙 세계수·화로 라벨을 가리지 않도록 좌측 하단 슬롯 배치 */
 .top-banner {
