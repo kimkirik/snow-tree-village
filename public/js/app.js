@@ -322,6 +322,20 @@ function checkQuestProgress() {
 
 // ---------- HUD ----------
 function titleBadge(t) { return t ? `<span class="title-badge">${icon('medal', 12)}${esc(t)}</span>` : ''; }
+function updateHudFoldUI() {
+  const details = $('#hud-details');
+  const btn = $('#btn-hud-fold');
+  if (!details || !btn || !S) return;
+  const folded = S.hudFolded !== false; // 기본값: 접힘 (넓은 게임 화면!)
+  details.classList.toggle('collapsed', folded);
+  const activeAlerts = ['banner-blizzard', 'banner-raid', 'banner-event', 'banner-star', 'banner-visit']
+    .filter((id) => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); }).length;
+  btn.classList.toggle('has-alert', folded && activeAlerts > 0);
+  btn.textContent = folded
+    ? (activeAlerts > 0 ? `상태 ▼ ·${activeAlerts}` : '상태 ▼')
+    : '상태 ▲';
+}
+
 function renderHUD() {
   if (!S) return;
   const v = visitData?.v;
@@ -359,6 +373,7 @@ function renderHUD() {
   const muteBtn = $('#btn-mute');
   muteBtn.innerHTML = icon(S.muted ? 'mute' : 'sound', 18);
   muteBtn.classList.toggle('muted-on', !!S.muted);
+  updateHudFoldUI();
 
   const b = $('#guest-badge');
   b.classList.toggle('hidden', !S.unreadComments);
@@ -1228,6 +1243,12 @@ function bind() {
   $('#sheet').onclick = (e) => { if (e.target.id === 'sheet') closeSheet(); };
   $('#btn-pause').onclick = openPause;
   $('#btn-help').onclick = openHelp;
+  $('#btn-hud-fold').onclick = () => {
+    sfx.click();
+    S.hudFolded = !(S.hudFolded !== false);
+    saveState();
+    updateHudFoldUI();
+  };
   $('#btn-mute').onclick = () => { S.muted = !S.muted; setMuted(S.muted); saveState(); renderHUD(); };
   $('#btn-save').onclick = () => doSync(true);
   $('#btn-boost').onclick = () => {
