@@ -102,9 +102,9 @@ input, textarea, select, code { user-select: text; font-family: inherit; }
   pointer-events: none;
 }
 
-/* 상단 배너 (눈보라 / 방문) — 중앙 세계수·화로 라벨을 가리지 않도록 좌측 하단 슬롯 배치 */
+/* 상단 배너 (눈보라 / 방문) — 퀘스트·분당 생산량 아래로 분리해 겹침 완전 제거 */
 .top-banner {
-  position: absolute; top: calc(182px + var(--safe-top)); left: 12px; transform: none;
+  position: absolute; top: calc(206px + var(--safe-top)); left: 12px; transform: none;
   z-index: 60; padding: 6px 14px; border-radius: 999px;
   background: rgba(190, 42, 52, 0.94); border: 1.5px solid rgba(255,210,210,0.6);
   color: #fff; font-size: 12px; font-weight: 800; white-space: nowrap; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis;
@@ -354,9 +354,9 @@ input, textarea, select {
 .modal-btns { display: flex; gap: 8px; }
 .modal-btns .btn { flex: 1; }
 
-/* 토스트: 항상 모달/시트보다 위, 좁은 화면에서 자연스럽게 줄바꿈 */
+/* 토스트: action-status·모달·시트와 절대 겹치지 않는 상부 슬롯 */
 #toast {
-  position: absolute; left: 50%; bottom: calc(122px + var(--safe-bot)); transform: translate(-50%, 10px);
+  position: absolute; left: 50%; bottom: calc(168px + var(--safe-bot)); transform: translate(-50%, 10px);
   z-index: 70; padding: 9px 14px; border-radius: 14px;
   background: rgba(14,22,52,0.96); border: 1px solid var(--border); backdrop-filter: blur(8px);
   color: #fff; font-size: 13px; font-weight: 700; line-height: 1.4; text-align: center;
@@ -398,7 +398,7 @@ input, textarea, select {
 }
 
 .build-prompt {
-  position: absolute; left: 50%; bottom: calc(124px + var(--safe-bot)); transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: calc(218px + var(--safe-bot)); transform: translateX(-50%);
   z-index: 19; width: min(350px, calc(100% - 24px));
   background: rgba(12, 21, 52, 0.95); backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 210, 115, 0.58); border-radius: 16px;

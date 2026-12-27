@@ -12,7 +12,7 @@ const SPRITE_NAMES = [
   'hero_sheet', 'hero_combat_sheet', 'hero_idle', 'hero_walk', 'hero_attack',
   'pine', 'worldtree',
   'bld_furnace', 'bld_market', 'bld_lumber', 'bld_kitchen', 'bld_housing', 'bld_mine',
-  'bld_powerplant', 'bld_weapon_factory', 'bld_barracks',
+  'bld_powerplant', 'bld_weapon_factory', 'bld_barracks', 'bld_turret_sheet',
   'animal_deer_sheet', 'animal_boar_sheet', 'pet_fox_sheet', 'pet_bear_sheet', 'pet_poodle_sheet',
   'animal_deer', 'animal_boar', 'pet_fox', 'pet_bear',
   'item_wood', 'item_meat', 'item_crop', 'item_fish', 'item_shell', 'item_gold', 'item_ore', 'item_essence',
@@ -1955,14 +1955,38 @@ export class SnowWorld {
 
     const sp = this.getSprite(`bld_${z.id}`);
     const bTask = this.hooks.getState()?.buildingTasks?.[z.id];
+    const bWob = (this.buildingWobble?.[z.id] || 0) * Math.sin(t * 32) * 3;
     if (sp) {
       const w = z.id === 'furnace' ? 175 : 150;
       const h = w * (sp.naturalHeight / sp.naturalWidth);
       const cached = this.getScaledSprite(`bld_${z.id}`, w, h) || sp;
-      const wob = bTask ? Math.sin(t * 22) * 1.6 : 0;
+      const wob = (bTask ? Math.sin(t * 22) * 1.6 : 0) + bWob;
       ctx.save();
       ctx.translate(Math.round(z.x + wob), Math.round(z.y + 12));
       ctx.drawImage(cached, Math.round(-w / 2), Math.round(-h), w, h);
+      // 침공 시 모든 건설된 건물 지붕에서 방어 무기 포탑 등장!
+      if (this.raidActive) {
+        const bHp = this.buildingHp?.[z.id];
+        if (!bHp || bHp.hp > 0) {
+          const tSp = this.getSprite('bld_turret_sheet');
+          const tIdx = (z.id === 'furnace' || z.id === 'powerplant') ? 1 : (z.id === 'mine' || z.id === 'barracks') ? 2 : 0;
+          const tw = 56, th = 50;
+          if (tSp) {
+            const cellW = (tSp.naturalWidth || tSp.width) / 3;
+            const cellH = tSp.naturalHeight || tSp.height;
+            ctx.drawImage(tSp, tIdx * cellW, 0, cellW, cellH, -tw / 2, -h - th * 0.42, tw, th);
+          } else {
+            ctx.fillStyle = '#384666'; roundRect(ctx, -14, -h - 16, 28, 16, 5); ctx.fill();
+            ctx.fillStyle = '#ff9c38'; ctx.fillRect(4, -h - 11, 16, 5);
+          }
+        }
+        if (bHp && bHp.maxHp > 0) {
+          const br = Math.max(0, bHp.hp / bHp.maxHp);
+          ctx.fillStyle = 'rgba(10,16,38,0.88)'; roundRect(ctx, -32, -h - 32, 64, 7, 3.5); ctx.fill();
+          ctx.fillStyle = br > 0.45 ? '#63df98' : '#ff6b6b';
+          roundRect(ctx, -31, -h - 31, Math.max(0, 62 * br), 5, 2.5); ctx.fill();
+        }
+      }
       if (bTask) this.drawConstructionOverlay(ctx, 0, -h * 0.45, w * 0.6, h * 0.55, bTask, t);
       ctx.restore();
       if (bTask) {
@@ -2576,10 +2600,10 @@ export class SnowWorld {
     if (!this.rareEvent) {
       if (now >= (this.nextEventAt || 0)) {
         const pool = [
-          { kind: 'golden_deer', name: '황금 사슴', speed: 46, maxHp: 200 },
-          { kind: 'treasure_sled', name: '보물 썰매', speed: 34, maxHp: 300 },
-          { kind: 'golden_boar', name: '황금 멧돼지', speed: 52, maxHp: 400 },
-          { kind: 'meteor', name: '떨어지는 별똥별', speed: 0, maxHp: 400 },
+          { kind: 'golden_deer', name: '황금 사슴', speed: 46, maxHp: 400 },
+          { kind: 'treasure_sled', name: '보물 썰매', speed: 34, maxHp: 600 },
+          { kind: 'golden_boar', name: '황금 멧돼지', speed: 52, maxHp: 800 },
+          { kind: 'meteor', name: '떨어지는 별똥별', speed: 0, maxHp: 800 },
         ];
         const pick = pool[Math.floor(Math.random() * pool.length)];
         const ang = Math.random() * Math.PI * 2;
@@ -2624,17 +2648,23 @@ export class SnowWorld {
     if ((pd < 86 && ev.hitCd <= 0) || ev.hp <= 0) {
       if (ev.hp > 0) {
         const baseDmg = this.axePower(S);
+        const wep = WEAPONS[Math.min(WEAPONS.length - 1, Math.max(0, S.weaponLv || 0))];
+        const poseMap = { stone: 0, tool: 0, spear: 1, bow: 2, gun: 3 };
+        this.player.combatPoseIdx = poseMap[wep.id] ?? 0;
+        this.player.combatPoseT = 0.45;
+        this.player.actionT = 0.34;
+        this.player.actionKind = 'axe';
         const critChance = Math.min(0.45, 0.14 + (S.upg?.axe || 0) * 0.015);
         const isCrit = Math.random() < critChance;
         const dmg = Math.max(1, Math.round(baseDmg * (isCrit ? 2.2 : 1)));
         ev.hp = Math.max(0, ev.hp - dmg);
-        ev.wobble = isCrit ? 1.4 : 0.9;
-        ev.hitCd = 0.34;
+        ev.wobble = isCrit ? 1.5 : 1.05;
+        ev.hitCd = 0.38;
         this.player.dir = ev.x >= this.player.x ? 1 : -1;
         this.player.squash = isCrit ? 1.25 : 0.95;
-        this.cam.shake = Math.max(this.cam.shake, isCrit ? 4.5 : 2.2);
+        this.cam.shake = Math.max(this.cam.shake, isCrit ? 5.0 : 2.8);
         sfx.hunt();
-        this.spawnParticles(ev.x, ev.y - 24, isCrit ? '#ffd84d' : '#ffeaa0', isCrit ? 10 : 5, 110, 'spark');
+        this.spawnParticles(ev.x, ev.y - 24, isCrit ? '#ffd84d' : '#ffdf85', isCrit ? 12 : 7, 120, 'spark');
         this.addFloater(ev.x + (Math.random() - 0.5) * 20, ev.y - 68, isCrit ? `★ -${dmg}` : `-${dmg}`, isCrit ? '#ffd84d' : '#fff2b8');
         S.res.gold += isCrit ? 4 : 2;
         this.hooks.onHUD?.();
@@ -2795,12 +2825,25 @@ export class SnowWorld {
     this.raidNextWaveAt = now + 8500;
     this.raidTotalWaves = this.raidWaves.length;
     this.spawnRaidWave(spec, this.raidWaves[0], scale);
-    // 모든 살아 있는 주민 HP 초기화
+    // 모든 살아 있는 주민 HP & 건설된 건물 HP 초기화
     for (const w of this.workers) { w.hp = w.maxHp || 100; w.downTimer = 0; }
+    this.buildingHp = {};
+    this.buildingWobble = {};
+    this.turretCd = {};
+    for (const zn of ZONES) {
+      const lv = S.fac?.[zn.id] || 0;
+      if (lv > 0) this.buildingHp[zn.id] = { hp: 120 + lv * 50, maxHp: 120 + lv * 50 };
+    }
+    if ((S.territoryTier || 0) >= 1) {
+      for (const oz of OUTER_ZONES) {
+        const lv = S.outerFac?.[oz.id] || 0;
+        if (lv > 0) this.buildingHp[oz.id] = { hp: 150 + lv * 60, maxHp: 150 + lv * 60 };
+      }
+    }
     sfx.warn();
     this.dogBark?.('멍! 침공이다!', 4.5);
     const aliveNpc = this.workers.filter((w) => (w.downTimer || 0) <= 0).length;
-    this.hooks.onToast?.(`⚔️ [페이즈 ${this.raidPhase}] ${spec.name} 침공! 적들이 주민(NPC)을 공격합니다!`, 'bad');
+    this.hooks.onToast?.(`⚔️ [페이즈 ${this.raidPhase}] ${spec.name} 침공! 주민과 건물을 함께 지켜 주세요!`, 'bad');
     this.hooks.onRaidState?.({
       active: true, phase: this.raidPhase, name: spec.name,
       left: this.enemies.length, wave: this.raidWaveIdx, totalWaves: this.raidTotalWaves,
@@ -2817,7 +2860,37 @@ export class SnowWorld {
     }
 
     const spec = RAID_PHASES[(this.raidPhase - 1) % RAID_PHASES.length];
-    const scale = 1 + Math.floor((this.raidPhase - 1) / 3) * 0.35;
+    const scale = Math.min(2.1, 1 + Math.floor((this.raidPhase - 1) / 3) * 0.22);
+
+    // 건물 흔들림 감쇠 & 모든 건설된 건물 방어 포탑 자동 사격!
+    if (!this.buildingWobble) this.buildingWobble = {};
+    if (!this.turretCd) this.turretCd = {};
+    for (const k of Object.keys(this.buildingWobble)) {
+      this.buildingWobble[k] = Math.max(0, this.buildingWobble[k] - dt * 4);
+    }
+    const allBuilt = [...ZONES.filter((z) => (S.fac?.[z.id] || 0) > 0)];
+    if ((S.territoryTier || 0) >= 1) allBuilt.push(...OUTER_ZONES.filter((z) => (S.outerFac?.[z.id] || 0) > 0));
+    for (const zn of allBuilt) {
+      const bHp = this.buildingHp?.[zn.id];
+      if (bHp && bHp.hp <= 0) continue;
+      this.turretCd[zn.id] = Math.max(0, (this.turretCd[zn.id] || 0) - dt);
+      if (this.turretCd[zn.id] <= 0 && this.enemies.length > 0) {
+        let bestE = null, bestEd = 310;
+        for (const en of this.enemies) {
+          const ed = Math.hypot(en.x - zn.x, en.y - zn.y);
+          if (ed < bestEd) { bestEd = ed; bestE = en; }
+        }
+        if (bestE) {
+          const lv = (S.fac?.[zn.id] || S.outerFac?.[zn.id] || 1);
+          this.turretCd[zn.id] = 2.0;
+          this.projectiles.push({
+            x: zn.x, y: zn.y - 68,
+            tx: bestE.x, ty: bestE.y - 22,
+            target: bestE, dmg: 22 + lv * 10, speed: 580, isBullet: zn.id === 'furnace' || zn.id === 'powerplant',
+          });
+        }
+      }
+    }
 
     // 웨이브(물결) 분할 스폰
     if (this.raidWaveIdx < this.raidTotalWaves && (now >= this.raidNextWaveAt || this.enemies.length === 0)) {
@@ -2856,8 +2929,15 @@ export class SnowWorld {
         const wd = Math.hypot(w.x - en.x, w.y - en.y);
         if (wd < npcD) { npcD = wd; targetNpc = w; }
       }
+      let targetBld = null, bldD = 9999;
+      for (const zn of allBuilt) {
+        const bh = this.buildingHp?.[zn.id];
+        if (bh && bh.hp <= 0) continue;
+        const bd = Math.hypot(zn.x - en.x, zn.y - en.y);
+        if (bd < bldD) { bldD = bd; targetBld = zn; }
+      }
 
-      if (targetNpc) {
+      if (targetNpc && npcD <= bldD * 1.15) {
         const dx = targetNpc.x - en.x, dy = targetNpc.y - en.y;
         const spdMul = (en.slowUntil && now < en.slowUntil) ? 0.65 : 1.0;
         if (npcD > 36) {
@@ -2874,6 +2954,26 @@ export class SnowWorld {
             targetNpc.downTimer = 18;
             this.raidNpcDown = (this.raidNpcDown || 0) + 1;
             this.hooks.onToast?.('주민이 쓰러졌어요! (18초 후 부활)', 'bad');
+          }
+        }
+      } else if (targetBld) {
+        const dx = targetBld.x - en.x, dy = targetBld.y - en.y;
+        const spdMul = (en.slowUntil && now < en.slowUntil) ? 0.65 : 1.0;
+        if (bldD > 68) {
+          en.x += (dx / bldD) * en.speed * spdMul * dt;
+          en.y += (dy / bldD) * en.speed * spdMul * dt;
+          en.dir = dx >= 0 ? 1 : -1;
+        } else if (en.atkCd <= 0) {
+          en.atkCd = 1.15;
+          const bh = this.buildingHp?.[targetBld.id];
+          if (bh) {
+            bh.hp = Math.max(0, bh.hp - (en.atk || 12));
+            this.buildingWobble[targetBld.id] = 1.0;
+            this.spawnParticles(targetBld.x, targetBld.y - 26, '#ff6b6b', 6, 80, 'spark');
+            this.addFloater(targetBld.x, targetBld.y - 64, `${targetBld.name} -${en.atk || 12}`, '#ff8c8c');
+            if (bh.hp <= 0) {
+              this.hooks.onToast?.(`${targetBld.name} 포탑 일시 정지! (침공 종료 후 자동 수리)`, 'bad');
+            }
           }
         }
       } else {
@@ -3009,12 +3109,21 @@ export class SnowWorld {
 
   drawEnemy(ctx, en, t, atm) {
     const sh = Math.sin((en.wobble || 0) * 24) * (en.wobble || 0) * 4;
-    this.drawShadow(ctx, en.x, en.y + 3, 24, 8, atm);
+    const pulse = 1 + 0.12 * Math.sin(t * 8);
+    this.drawShadow(ctx, en.x, en.y + 3, 28, 10, atm);
     ctx.save();
     ctx.translate(en.x + sh, en.y);
-    ctx.strokeStyle = 'rgba(255,82,82,0.85)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.ellipse(0, 2, 24, 11, 0, 0, 6.29); ctx.stroke();
+    // 눈밭에서 침공 적이 확 보이도록 빨간 맥동 링 + 외곽 경고 마커
+    ctx.fillStyle = 'rgba(255, 42, 42, 0.22)';
+    ctx.beginPath(); ctx.ellipse(0, 2, 30 * pulse, 14 * pulse, 0, 0, 6.29); ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 62, 62, 0.96)';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath(); ctx.ellipse(0, 2, 28 * pulse, 13 * pulse, 0, 0, 6.29); ctx.stroke();
+    ctx.font = '800 13px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(20,8,8,0.9)';
+    ctx.strokeText('⚔', 0, -68 + Math.sin(t * 10) * 3);
+    ctx.fillStyle = '#ff6b6b';
+    ctx.fillText('⚔', 0, -68 + Math.sin(t * 10) * 3);
 
     ctx.save();
     ctx.scale(en.dir, 1);

@@ -1,4 +1,4 @@
-const CACHE = 'stv-v38';
+const CACHE = 'stv-v39';
 const ASSETS = [
   './',
   './index.html',
@@ -40,6 +40,7 @@ const ASSETS = [
   './sprites/bld_powerplant.webp',
   './sprites/bld_weapon_factory.webp',
   './sprites/bld_barracks.webp',
+  './sprites/bld_turret_sheet.webp',
   './sprites/crop_canola.webp',
   './sprites/crop_potato.webp',
   './sprites/crop_strawberry.webp',
