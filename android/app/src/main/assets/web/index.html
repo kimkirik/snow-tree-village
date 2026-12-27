@@ -35,10 +35,17 @@
       <div id="quest-tracker" class="quest-tracker hidden"></div>
       <div id="live-quest" class="live-quest hidden"></div>
       <div id="prod-rate" class="prod-rate hidden"></div>
+      <!-- 눈보라 · 침공 · 이벤트 몹 · 별똥별 · 방문 안내 (flex 스택으로 절대 겹침 없음) -->
+      <div id="banner-stack" class="banner-stack">
+        <div id="banner-blizzard" class="top-banner hidden"></div>
+        <div id="banner-raid" class="top-banner raid hidden"></div>
+        <div id="banner-event" class="top-banner event hidden"></div>
+        <div id="banner-star" class="top-banner info hidden"></div>
+        <div id="banner-visit" class="top-banner info hidden"></div>
+      </div>
     </header>
 
-    <!-- 눈보라 경고 / 방문 모드 배너 / 에셋 로딩 표시 -->
-    <div id="top-banner" class="top-banner hidden"></div>
+    <!-- 에셋 로딩 표시 -->
     <div id="loading-pill" class="loading-pill hidden">에셋 불러오는 중...</div>
 
     <!-- 가운데/하단 퀘스트 대화창 -->

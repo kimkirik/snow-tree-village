@@ -102,18 +102,27 @@ input, textarea, select, code { user-select: text; font-family: inherit; }
   pointer-events: none;
 }
 
-/* 상단 배너 (눈보라 / 방문) — 퀘스트·분당 생산량 아래로 분리해 겹침 완전 제거 */
+/* 상단 배너 스택 (눈보라 · 침공 · 이벤트 몹 · 별똥별 · 방문) — flex 컬럼으로 겹침 구조적 차단 */
+.banner-stack {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
+  width: 100%; pointer-events: none; z-index: 60;
+}
 .top-banner {
-  position: absolute; top: calc(206px + var(--safe-top)); left: 12px; transform: none;
-  z-index: 60; padding: 6px 14px; border-radius: 999px;
-  background: rgba(190, 42, 52, 0.94); border: 1.5px solid rgba(255,210,210,0.6);
-  color: #fff; font-size: 12px; font-weight: 800; white-space: nowrap; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis;
-  box-shadow: 0 6px 20px rgba(0,0,0,0.45); pointer-events: none;
+  position: relative; top: auto; left: auto; transform: none;
+  z-index: 60; padding: 6px 12px; border-radius: 14px;
+  background: rgba(190, 42, 52, 0.94); border: 1.5px solid rgba(255,210,210,0.65);
+  color: #fff; font-size: 12px; font-weight: 800; line-height: 1.3;
+  white-space: normal; word-break: keep-all; max-width: 100%;
+  box-shadow: 0 5px 16px rgba(0,0,0,0.42); pointer-events: none;
 }
-@media (min-width: 740px) {
-  .top-banner { left: max(12px, calc(50% - 350px)); }
+.top-banner.info { background: rgba(24, 52, 112, 0.94); border-color: rgba(160, 210, 255, 0.65); }
+.top-banner.raid {
+  background: linear-gradient(90deg, rgba(186, 26, 36, 0.97), rgba(140, 18, 28, 0.97));
+  border-color: rgba(255, 196, 196, 0.95);
+  pointer-events: auto;
+  cursor: pointer;
+  animation: pulseEventBanner 1.15s ease-in-out infinite;
 }
-.top-banner.info { background: rgba(24, 52, 112, 0.94); border-color: rgba(160, 210, 255, 0.6); }
 .top-banner.event {
   background: linear-gradient(90deg, rgba(212, 138, 18, 0.97), rgba(176, 86, 12, 0.97));
   border-color: rgba(255, 234, 140, 0.95);
@@ -124,7 +133,7 @@ input, textarea, select, code { user-select: text; font-family: inherit; }
 }
 @keyframes pulseEventBanner {
   0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.035); }
+  50% { transform: scale(1.025); }
 }
 @keyframes levelupFlash {
   0% { opacity: 0; }

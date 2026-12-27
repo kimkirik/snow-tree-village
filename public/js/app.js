@@ -1003,15 +1003,22 @@ async function openVisit(id) {
   world.player.x = 0; world.player.y = 190;
   $('#hud-bottom').classList.add('hidden');
   $('#visit-bar').classList.remove('hidden');
-  $('#top-banner').className = 'top-banner info';
-  $('#top-banner').textContent = `${visitData.v.villageName} 방문 중 — 구경하고 거래하세요!`;
+  const bv = $('#banner-visit');
+  if (bv) {
+    bv.className = 'top-banner info';
+    bv.textContent = `${visitData.v.villageName} 방문 중 — 구경하고 거래하세요!`;
+  }
+  $('#banner-blizzard')?.classList.add('hidden');
+  $('#banner-raid')?.classList.add('hidden');
+  $('#banner-event')?.classList.add('hidden');
+  $('#banner-star')?.classList.add('hidden');
   renderHUD();
 }
 function closeVisit() {
   visitData = null; closeSheet();
   $('#hud-bottom').classList.remove('hidden');
   $('#visit-bar').classList.add('hidden');
-  $('#top-banner').classList.add('hidden');
+  $('#banner-visit')?.classList.add('hidden');
   renderHUD();
 }
 
@@ -1150,13 +1157,16 @@ function loop(now) {
       if (!rt.coldPenalty) rt.safeSec += dt;
       if (!visitData) {
         const left = Math.max(0, Math.ceil((rt.blizzardEnd - tnow) / 1000));
-        $('#top-banner').className = 'top-banner';
-        $('#top-banner').textContent = `눈보라 ${left}초 · 기온 ${Math.round(S.temp)}°C · 화로 ${Math.round(S.furnaceTemp)}°C${rt.coldPenalty ? ' (위험! 작업속도 -50%)' : ' (안전)'}`;
+        const bb = $('#banner-blizzard');
+        if (bb) {
+          bb.className = 'top-banner';
+          bb.textContent = `❄️ 눈보라 ${left}초 · 기온 ${Math.round(S.temp)}°C · 화로 ${Math.round(S.furnaceTemp)}°C${rt.coldPenalty ? ' (위험! -50%)' : ' (안전)'}`;
+        }
       }
       if (tnow >= rt.blizzardEnd) {
         rt.blizzard = false; rt.warned = false; rt.coldPenalty = false;
         setBgmTension(false); stopWind();
-        if (!visitData) $('#top-banner').classList.add('hidden');
+        $('#banner-blizzard')?.classList.add('hidden');
         S.nextBlizzardAt = tnow + 420000;
         const safeRatio = rt.safeSec / Math.max(1, rt.totalSec);
         const ok = safeRatio >= 0.45 || S.furnaceTemp >= 18;
@@ -1587,13 +1597,12 @@ function ensureWorld() {
         } else if (alertEl) {
           alertEl.remove();
         }
-        if (rt.blizzard || visitData) return;
-        const b = $('#top-banner');
+        const b = $('#banner-raid');
         if (!b) return;
-        if (!st) { if (!world?.rareEvent) { b.classList.add('hidden'); b.onclick = null; } return; }
-        b.className = 'top-banner event';
+        if (!st || visitData) { b.classList.add('hidden'); b.onclick = null; return; }
+        b.className = 'top-banner raid';
         const npcInfo = st.totalNpc > 0 ? ` · 주민 ${st.aliveNpc}/${st.totalNpc}` : ` · 보호 ${st.guard}%`;
-        b.textContent = `🚨 침공! [페이즈 ${st.phase}] 주민 보호! 적 ${st.left} (웨이브 ${st.wave}/${st.totalWaves})${npcInfo}`;
+        b.textContent = `🚨 침공! [페이즈 ${st.phase}] 적 ${st.left} (웨이브 ${st.wave}/${st.totalWaves})${npcInfo}`;
         b.onclick = () => {
           const en = world?.enemies?.[0];
           if (en && world) {
@@ -1606,18 +1615,16 @@ function ensureWorld() {
         };
       },
       onStarBonus: (leftSec) => {
-        if (rt.blizzard || visitData || world?.raidActive || world?.rareEvent) return;
-        const b = $('#top-banner');
+        const b = $('#banner-star');
         if (!b) return;
-        if (!leftSec) { b.classList.add('hidden'); return; }
+        if (!leftSec || visitData) { b.classList.add('hidden'); return; }
         b.className = 'top-banner info';
         b.textContent = `✨ 별똥별 보너스 ${leftSec}초 — 서리 보석을 주우세요!`;
       },
       onRareEvent: (ev) => {
-        if (rt.blizzard || visitData || world?.raidActive) return;
-        const b = $('#top-banner');
+        const b = $('#banner-event');
         if (!b) return;
-        if (!ev) { b.classList.add('hidden'); b.onclick = null; return; }
+        if (!ev || visitData) { b.classList.add('hidden'); b.onclick = null; return; }
         b.className = 'top-banner event';
         b.textContent = `★ ${ev.name} 출현! 눌러서 잡기`;
         b.onclick = () => {
